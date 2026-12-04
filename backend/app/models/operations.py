@@ -8,11 +8,11 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import BaseModel, pg_enum
+from app.db.base import BaseModel, TenantMixin, pg_enum
 from app.models.enums import ExceptionStatus, ExceptionType, Severity
 
 
-class ExecutionException(BaseModel):
+class ExecutionException(TenantMixin, BaseModel):
     __tablename__ = "execution_exceptions"
 
     schedule_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("schedules.id", ondelete="SET NULL"), index=True)
@@ -34,7 +34,7 @@ class ExecutionException(BaseModel):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class Notification(BaseModel):
+class Notification(TenantMixin, BaseModel):
     __tablename__ = "notifications"
 
     recipient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -45,10 +45,11 @@ class Notification(BaseModel):
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
 
 
-class AuditLog(BaseModel):
+class AuditLog(TenantMixin, BaseModel):
     """Append-only: a DB trigger (see migration) rejects UPDATE/DELETE (FR8.6)."""
 
     __tablename__ = "audit_logs"
+    __tenant_nullable__ = True  # platform-level actions (e.g. company created) have no company
 
     actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     actor_label: Mapped[str] = mapped_column(String(150))  # user email or "system:<process>"

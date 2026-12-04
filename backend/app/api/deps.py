@@ -13,7 +13,9 @@ from app.core.exceptions import AuthenticationError, PermissionDeniedError
 from app.core.permissions import Perm, has_permission
 from app.core.security import decode_token
 from app.db.session import get_session
-from app.models import User
+from app.db.tenancy import set_tenant, unscoped
+from app.models import Organization, User
+from app.models.enums import Role
 from app.services.context import Actor
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login/form", auto_error=False)
@@ -28,14 +30,27 @@ async def _user_from_token(session: AsyncSession, token: str | None) -> User:
         payload = decode_token(token, "access")
     except jwt.PyJWTError as exc:
         raise AuthenticationError("Invalid or expired token") from exc
-    user = await session.get(User, payload["sub"])
+    with unscoped(session):  # identity lookup happens before we know the company
+        user = await session.get(User, payload["sub"])
+        org = await session.get(Organization, user.organization_id) if user and user.organization_id else None
     if user is None or not user.is_active:
         raise AuthenticationError("User inactive or not found")
+    if user.role != Role.PLATFORM_ADMIN and (org is None or not org.is_active):
+        raise AuthenticationError("Your company workspace is suspended")
+    # From here on every query in this request is confined to the user's company.
+    set_tenant(session, user.organization_id)
     return user
 
 
-async def get_current_user(session: SessionDep, token: Annotated[str | None, Depends(oauth2_scheme)]) -> User:
-    return await _user_from_token(session, token)
+_PLATFORM_PATHS = tuple(f"{settings.API_V1_PREFIX}{p}" for p in ("/auth/", "/platform/"))
+
+
+async def get_current_user(request: Request, session: SessionDep,
+                           token: Annotated[str | None, Depends(oauth2_scheme)]) -> User:
+    user = await _user_from_token(session, token)
+    if user.role == Role.PLATFORM_ADMIN and not request.url.path.startswith(_PLATFORM_PATHS):
+        raise PermissionDeniedError("Platform administrators manage companies, not company data")
+    return user
 
 
 async def get_current_user_sse(session: SessionDep, access_token: Annotated[str, Query()]) -> User:

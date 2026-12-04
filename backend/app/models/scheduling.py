@@ -9,7 +9,7 @@ from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import BaseModel, pg_enum
+from app.db.base import BaseModel, TenantMixin, pg_enum
 from app.models.enums import (
     ApprovalAction,
     ItemStatus,
@@ -19,7 +19,7 @@ from app.models.enums import (
 )
 
 
-class PlanningSnapshot(BaseModel):
+class PlanningSnapshot(TenantMixin, BaseModel):
     """Frozen, self-contained copy of every input used by a run (FR3.6, 6.3)."""
 
     __tablename__ = "planning_snapshots"
@@ -28,7 +28,7 @@ class PlanningSnapshot(BaseModel):
     payload: Mapped[dict] = mapped_column(JSONB)
 
 
-class Scenario(BaseModel):
+class Scenario(TenantMixin, BaseModel):
     """A what-if experiment: a list of typed changes applied on top of live inputs."""
 
     __tablename__ = "scenarios"
@@ -42,7 +42,7 @@ class Scenario(BaseModel):
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 
-class OptimisationRun(BaseModel):
+class OptimisationRun(TenantMixin, BaseModel):
     __tablename__ = "optimisation_runs"
 
     status: Mapped[RunStatus] = mapped_column(pg_enum(RunStatus, "run_status"), default=RunStatus.QUEUED, index=True)
@@ -62,13 +62,14 @@ class OptimisationRun(BaseModel):
     celery_task_id: Mapped[str | None] = mapped_column(String(64))
 
 
-class Schedule(BaseModel):
+class Schedule(TenantMixin, BaseModel):
     """A versioned schedule candidate. Exactly one PUBLISHED per scope (NFR3.3)."""
 
     __tablename__ = "schedules"
     __table_args__ = (
         Index(
             "uq_one_published_per_scope",
+            "organization_id",
             "scope",
             unique=True,
             postgresql_where=text("status = 'published'"),
@@ -103,7 +104,7 @@ class Schedule(BaseModel):
     __mapper_args__: ClassVar[dict] = {"version_id_col": lock_version}
 
 
-class ScheduleItem(BaseModel):
+class ScheduleItem(TenantMixin, BaseModel):
     __tablename__ = "schedule_items"
 
     schedule_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("schedules.id", ondelete="CASCADE"), index=True)
@@ -129,7 +130,7 @@ class ScheduleItem(BaseModel):
     schedule: Mapped[Schedule] = relationship(back_populates="items")
 
 
-class ApprovalRecord(BaseModel):
+class ApprovalRecord(TenantMixin, BaseModel):
     __tablename__ = "approval_records"
 
     schedule_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("schedules.id", ondelete="CASCADE"), index=True)

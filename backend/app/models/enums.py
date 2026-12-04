@@ -3,7 +3,8 @@ from enum import StrEnum
 
 
 class Role(StrEnum):
-    ADMIN = "admin"
+    PLATFORM_ADMIN = "platform_admin"   # SaaS operator: manages companies, never sees their planning data
+    ADMIN = "admin"                     # company administrator
     PLANNER = "planner"
     MANAGER = "manager"
     SUPERVISOR = "supervisor"
@@ -96,3 +97,13 @@ class AIProviderKind(StrEnum):
     ANTHROPIC = "anthropic"                  # Claude via the official Anthropic SDK
     OPENAI = "openai"                        # OpenAI via the official OpenAI SDK
     OPENAI_COMPATIBLE = "openai_compatible"  # Azure OpenAI, Gemini, Groq, OpenRouter, Ollama, vLLM...
+
+
+class Industry(StrEnum):
+    """Starter templates for a new company workspace."""
+
+    FURNITURE = "furniture"
+    METAL_FABRICATION = "metal_fabrication"
+    FOOD_BEVERAGE = "food_beverage"
+    APPAREL = "apparel"
+    BLANK = "blank"

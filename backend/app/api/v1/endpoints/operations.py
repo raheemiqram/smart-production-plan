@@ -272,7 +272,7 @@ stream_router = APIRouter(prefix="/events", tags=["Realtime"])
 @stream_router.get("/stream")
 async def stream(request: Request, user: User = Depends(get_current_user_sse)):
     """Server-Sent Events: pushes schedule/run/exception/notification events to web & mobile."""
-    uid = str(user.id)
+    uid, org = str(user.id), str(user.organization_id)
 
     async def gen():
         yield "retry: 3000\n\n"
@@ -280,6 +280,8 @@ async def stream(request: Request, user: User = Depends(get_current_user_sse)):
 
         async def pump():
             async for msg in events.subscribe():
+                if msg.get("organization_id") != org:  # never leak another company's events
+                    continue
                 if msg.get("user_ids") is None or uid in msg["user_ids"]:
                     await queue.put(msg)
 

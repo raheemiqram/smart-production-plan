@@ -20,5 +20,5 @@ def run_optimisation(self, run_id: str) -> str:
 
 
 @celery_app.task(name="optimisation.auto_reoptimise")
-def auto_reoptimise(reason: str) -> str | None:
-    return asyncio.run(jobs.auto_reoptimise(reason))
+def auto_reoptimise(organization_id: str, reason: str) -> str | None:
+    return asyncio.run(jobs.auto_reoptimise(UUID(organization_id), reason))

@@ -15,6 +15,7 @@ from app.schemas.auth import UserCreate, UserRead, UserUpdate
 from app.schemas.common import Page
 from app.services import audit
 from app.services.unit_of_work import commit
+from app.tenancy.provisioning import email_taken
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[require(Perm.USERS_MANAGE)])
 
@@ -29,11 +30,11 @@ async def list_users(session: SessionDep, page: PageDep, role: Role | None = Non
 
 @router.post("", response_model=UserRead, status_code=status.HTTP_201_CREATED)
 async def create_user(body: UserCreate, session: SessionDep, actor: ActorDep):
-    repo = Repository(User, session)
-    if await repo.get_by(email=body.email.lower()):
+    if await email_taken(session, body.email):  # e-mail is the global sign-in identity
         raise ConflictError("A user with this e-mail already exists")
-    user = await repo.create(email=body.email.lower(), full_name=body.full_name, role=body.role,
-                             hashed_password=hash_password(body.password))
+    user = await Repository(User, session).create(
+        email=body.email.lower(), full_name=body.full_name, role=body.role, department=body.department,
+        hashed_password=hash_password(body.password))
     await audit.record(session, actor, "user.created", "user", user.id, changes=body.model_dump())
     await commit(session)
     return user

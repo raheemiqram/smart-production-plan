@@ -5,6 +5,8 @@ import uuid
 
 import pytest
 
+from tests.conftest import USERS
+
 ROLES = ("admin", "planner", "manager", "supervisor")
 ANY = uuid.uuid4()
 
@@ -58,4 +60,4 @@ async def test_supervisor_cannot_open_unpublished_schedule(client, as_):
 async def test_supervisor_audit_is_limited_to_own_actions(client, as_):
     await as_("planner")
     rows = (await client.get("/audit", params={"limit": 100}, headers=await as_("supervisor"))).json()["items"]
-    assert rows and {r["actor_label"] for r in rows} == {"supervisor@devplanner.io"}
+    assert rows and {r["actor_label"] for r in rows} == {USERS["supervisor"][0]}

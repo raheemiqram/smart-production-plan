@@ -35,9 +35,11 @@ async def close_redis() -> None:
         _client = None
 
 
-async def publish(event: str, data: dict[str, Any], *, user_ids: list[str] | None = None) -> None:
+async def publish(event: str, data: dict[str, Any], *, user_ids: list[str] | None = None,
+                  organization_id: Any = None) -> None:
     """Fire-and-forget publish; failures never break the business transaction."""
-    message = json.dumps({"event": event, "data": data, "user_ids": user_ids}, default=str)
+    message = json.dumps({"event": event, "data": data, "user_ids": user_ids,
+                          "organization_id": str(organization_id) if organization_id else None}, default=str)
     try:
         await get_redis().publish(CHANNEL, message)
     except Exception:

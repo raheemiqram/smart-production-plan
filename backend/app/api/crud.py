@@ -19,7 +19,8 @@ from app.db.base import BaseModel as Entity
 from app.repositories.base import Repository
 from app.schemas.common import Page
 from app.services import audit
-from app.services.unit_of_work import after_commit, commit
+from app.services.unit_of_work import commit
+from app.workers.jobs import schedule_reoptimise
 
 
 @dataclass(frozen=True)
@@ -39,14 +40,6 @@ class Resource:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-def _on_input_changed(resource: Resource, verb: str):
-    """After-commit callback: ask for a (debounced) re-optimisation."""
-    from app.workers.jobs import request_auto_reoptimise, spawn
-
-    reason = f"{resource.label} {verb}"
-    return lambda: spawn(request_auto_reoptimise(reason))
-
-
 def build_crud_router(res: Resource) -> APIRouter:
     router = APIRouter(prefix=f"/{res.path}", tags=[res.label])
     entity = res.model.__tablename__
@@ -56,7 +49,7 @@ def build_crud_router(res: Resource) -> APIRouter:
 
     async def _changed(session, verb: str) -> None:
         if res.affects_plan:
-            after_commit(session, _on_input_changed(res, verb))
+            schedule_reoptimise(session, f"{res.label} {verb}")
         await commit(session)
 
     @router.get("", response_model=Page[res.read], dependencies=[require(res.read_perm)])

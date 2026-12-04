@@ -13,17 +13,20 @@ from app.core.events import get_redis
 from app.core.exceptions import (
     AuthenticationError,
     ConflictError,
+    NotFoundError,
     RateLimitedError,
     ValidationFailedError,
 )
 from app.core.permissions import permissions_for
 from app.core.security import create_token, decode_token, hash_password, verify_password
-from app.models import User
+from app.db.tenancy import set_tenant, unscoped
+from app.models import Organization, User
 from app.models.enums import Role
 from app.schemas.auth import (
     ForgotPasswordRequest,
     LoginRequest,
     Me,
+    OrganizationRef,
     ProfileUpdate,
     RefreshRequest,
     RegisterRequest,
@@ -52,21 +55,43 @@ async def _rate_limit(ip: str | None, email: str) -> None:
         raise RateLimitedError("Too many login attempts; wait a minute and try again")
 
 
+async def _find_user(session, email: str) -> tuple[User | None, Organization | None]:
+    """Sign-in identity is global (e-mail), so this lookup deliberately crosses companies."""
+    with unscoped(session):
+        user = await session.scalar(select(User).where(func.lower(User.email) == email.lower()))
+        org = await session.get(Organization, user.organization_id) if user and user.organization_id else None
+    return user, org
+
+
+def _tokens(user: User) -> TokenPair:
+    claims = {"role": user.role.value, "org": str(user.organization_id) if user.organization_id else None}
+    return TokenPair(access_token=create_token(user.id, "access", claims),
+                     refresh_token=create_token(user.id, "refresh"))
+
+
+def _ensure_can_sign_in(user: User, org: Organization | None) -> None:
+    if not user.is_active:
+        raise AuthenticationError("Your account is pending administrator approval or has been deactivated")
+    if user.role != Role.PLATFORM_ADMIN and (org is None or not org.is_active):
+        raise AuthenticationError("Your company workspace is suspended. Contact your administrator.")
+
+
 async def _login(session, request: Request, email: str, password: str) -> TokenPair:
     ip = client_ip(request)
     await _rate_limit(ip, email)
-    user = await session.scalar(select(User).where(func.lower(User.email) == email.lower()))
+    user, org = await _find_user(session, email)
     if user is None or not verify_password(password, user.hashed_password):
-        await audit.record(session, Actor(None, email, ip=ip), "auth.login_failed", "user", None)
-        await commit(session)
+        if user is not None:  # record the failure in that company's audit trail
+            set_tenant(session, user.organization_id)
+            await audit.record(session, Actor(None, email, ip=ip), "auth.login_failed", "user", user.id)
+            await commit(session)
         raise AuthenticationError("Incorrect email or password")
-    if not user.is_active:
-        raise AuthenticationError("Your account is pending administrator approval or has been deactivated")
+    _ensure_can_sign_in(user, org)
+    set_tenant(session, user.organization_id)
     user.last_login_at = datetime.now(UTC)
     await audit.record(session, Actor(user.id, user.email, user.role, user.full_name, ip), "auth.login", "user", user.id)
     await commit(session)
-    return TokenPair(access_token=create_token(user.id, "access", {"role": user.role.value}),
-                     refresh_token=create_token(user.id, "refresh"))
+    return _tokens(user)
 
 
 @router.post("/login", response_model=TokenPair)
@@ -86,11 +111,13 @@ async def refresh(body: RefreshRequest, session: SessionDep):
         payload = decode_token(body.refresh_token, "refresh")
     except jwt.PyJWTError as exc:
         raise AuthenticationError("Invalid refresh token") from exc
-    user = await session.get(User, payload["sub"])
-    if user is None or not user.is_active:
+    with unscoped(session):
+        user = await session.get(User, payload["sub"])
+        org = await session.get(Organization, user.organization_id) if user and user.organization_id else None
+    if user is None:
         raise AuthenticationError("User inactive or not found")
-    return TokenPair(access_token=create_token(user.id, "access", {"role": user.role.value}),
-                     refresh_token=create_token(user.id, "refresh"))
+    _ensure_can_sign_in(user, org)
+    return _tokens(user)
 
 
 @router.post("/logout", status_code=204)
@@ -101,27 +128,40 @@ async def logout(user: CurrentUser, request: Request, session: SessionDep) -> No
     await commit(session)
 
 
+async def _me(session, user: User) -> Me:
+    org = None
+    if user.organization_id:
+        with unscoped(session):
+            org = await session.get(Organization, user.organization_id)
+    return Me(**UserRead.model_validate(user).model_dump(), permissions=permissions_for(user.role),
+              organization=OrganizationRef.model_validate(org) if org else None)
+
+
 @router.get("/me", response_model=Me)
-async def me(user: CurrentUser):
-    return Me(**UserRead.model_validate(user).model_dump(), permissions=permissions_for(user.role))
+async def me(user: CurrentUser, session: SessionDep):
+    return await _me(session, user)
 
 
 @router.post("/register", response_model=Message, status_code=202)
 async def register(body: RegisterRequest, request: Request, session: SessionDep):
-    """Request access: creates an INACTIVE account; administrators approve and assign the role."""
+    """Request access to a company workspace: creates an INACTIVE account its administrators approve."""
     await _rate_limit(client_ip(request), body.email)
-    if await session.scalar(select(User).where(func.lower(User.email) == body.email.lower())):
+    with unscoped(session):
+        org = await session.scalar(select(Organization).where(Organization.slug == body.company_code.strip().lower(),
+                                                              Organization.is_active.is_(True)))
+    if org is None:
+        raise NotFoundError("Unknown company code. Ask your administrator for your workspace code.")
+    if (await _find_user(session, body.email))[0] is not None:
         raise ConflictError("An account with this e-mail already exists")
-    role = Role.SUPERVISOR if body.requested_role == Role.ADMIN else body.requested_role  # never self-grant admin
-    user = User(email=body.email.lower(), full_name=body.full_name, role=role, is_active=False,
-                organization=body.organization,
-                hashed_password=hash_password(body.password))
+    set_tenant(session, org.id)
+    user = User(email=body.email.lower(), full_name=body.full_name, role=body.requested_role, is_active=False,
+                department=body.department, hashed_password=hash_password(body.password))
     session.add(user)
     await session.flush()
     await audit.record(session, Actor(None, body.email, ip=client_ip(request)), "auth.registered", "user", user.id,
-                       changes={"requested_role": role, "organization": body.organization})
+                       changes={"requested_role": body.requested_role, "department": body.department})
     await notifications.notify(session, type="user.requested", title="New access request",
-                               message=f"{body.full_name} ({body.email}) requested {role.value} access.",
+                               message=f"{body.full_name} ({body.email}) requested {body.requested_role.value} access.",
                                link="/users?status=pending", roles=[Role.ADMIN])
     await commit(session)
     return Message(message="Request received. An administrator will review your access.")
@@ -134,8 +174,9 @@ async def forgot_password(body: ForgotPasswordRequest, request: Request, session
     The response is identical whether or not the account exists (no user enumeration).
     """
     await _rate_limit(client_ip(request), body.email)
-    user = await session.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
-    if user is not None:
+    user, _ = await _find_user(session, body.email)
+    if user is not None and user.organization_id is not None:
+        set_tenant(session, user.organization_id)
         await notifications.notify(session, type="user.password_reset", title="Password reset requested",
                                    message=f"{user.full_name} ({user.email}) asked for a password reset.",
                                    link=f"/users?q={user.email}", roles=[Role.ADMIN])
@@ -160,4 +201,4 @@ async def update_profile(body: ProfileUpdate, user: CurrentUser, request: Reques
         await audit.record(session, Actor(user.id, user.email, user.role, user.full_name, client_ip(request)),
                            "user.profile_updated", "user", user.id, changes=changes)
         await commit(session)
-    return Me(**UserRead.model_validate(user).model_dump(), permissions=permissions_for(user.role))
+    return await _me(session, user)

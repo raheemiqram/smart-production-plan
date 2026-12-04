@@ -24,8 +24,8 @@ from app.repositories.base import Repository
 from app.schemas import planning as s
 from app.services import audit, importer
 from app.services.planning import get_factory_config, validation_report
-from app.services.unit_of_work import after_commit, commit
-from app.workers.jobs import request_auto_reoptimise, spawn
+from app.services.unit_of_work import commit
+from app.workers.jobs import schedule_reoptimise
 
 RESOURCES = [
     Resource("products", Product, s.ProductCreate, s.ProductRead, s.partial(s.ProductCreate), "Products"),
@@ -86,7 +86,7 @@ async def import_file(entity: str, session: SessionDep, actor: ActorDep, file: U
         raise ValidationFailedError("File too large (max 5 MB)")
     result = await importer.import_rows(session, actor, entity, importer.parse_csv(content), dry_run=dry_run)
     if result["created"] or result["updated"]:
-        after_commit(session, lambda: spawn(request_auto_reoptimise(f"{entity} imported")))
+        schedule_reoptimise(session, f"{entity} imported")
     await commit(session)
     return result
 

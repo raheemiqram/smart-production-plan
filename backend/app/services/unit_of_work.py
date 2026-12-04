@@ -12,6 +12,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import events
+from app.db.tenancy import current_tenant
 
 _EVENTS = "pending_events"
 _CALLBACKS = "after_commit"
@@ -29,5 +30,6 @@ async def commit(session: AsyncSession) -> None:
     await session.commit()
     for callback in session.info.pop(_CALLBACKS, []):
         callback()
+    organization_id = current_tenant(session)
     for event, data, user_ids in session.info.pop(_EVENTS, []):
-        await events.publish(event, data, user_ids=user_ids)
+        await events.publish(event, data, user_ids=user_ids, organization_id=organization_id)

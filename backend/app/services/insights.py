@@ -172,7 +172,7 @@ async def user_overview(session: AsyncSession, now: datetime) -> dict:
         "active": await _count(session, User, User.is_active.is_(True)),
         "new_this_month": await _count(session, User, User.created_at >= month_start),
         "pending_requests": await _count(session, User, and_(User.is_active.is_(False), User.last_login_at.is_(None))),
-        "role_distribution": {r.value: int(roles.get(r, 0)) for r in Role},
+        "role_distribution": {r.value: int(roles.get(r, 0)) for r in Role if r != Role.PLATFORM_ADMIN},
         "pending_list": [{"id": str(u.id), "full_name": u.full_name, "email": u.email, "role": u.role,
-                          "organization": u.organization, "created_at": u.created_at} for u in pending],
+                          "department": u.department, "created_at": u.created_at} for u in pending],
     }

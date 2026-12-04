@@ -6,14 +6,14 @@ from tests.conftest import run_and_wait
 
 async def test_crud_round_trip_and_unique_codes(client, as_):
     planner = await as_("planner")
-    body = {"code": "CNC-09", "name": "CNC router", "machine_type": "cutting", "capacity": 1}
+    body = {"code": "CNC-09", "name": "Laser engraver", "machine_type": "cutting", "capacity": 1}
     created = await client.post("/planning/machines", json=body, headers=planner)
     assert created.status_code == 201
     mid = created.json()["id"]
     assert (await client.post("/planning/machines", json=body, headers=planner)).status_code == 409
-    updated = await client.patch(f"/planning/machines/{mid}", json={"name": "CNC router v2"}, headers=planner)
-    assert updated.status_code == 200 and updated.json()["name"] == "CNC router v2"
-    listed = (await client.get("/planning/machines", params={"q": "router"}, headers=planner)).json()
+    updated = await client.patch(f"/planning/machines/{mid}", json={"name": "Laser engraver v2"}, headers=planner)
+    assert updated.status_code == 200 and updated.json()["name"] == "Laser engraver v2"
+    listed = (await client.get("/planning/machines", params={"q": "engraver"}, headers=planner)).json()
     assert listed["total"] == 1
     assert (await client.delete(f"/planning/machines/{mid}", headers=planner)).status_code == 204
     assert (await client.get(f"/planning/machines/{mid}", headers=planner)).status_code == 404
@@ -46,7 +46,7 @@ async def test_import_template_and_dry_run(client, as_):
     template = await client.get("/planning/import/orders/template", headers=planner)
     assert template.status_code == 200 and template.text.splitlines()[0].startswith("code,product_code")
     csv = ("code,product_code,quantity,priority,due_at,release_at,customer\n"
-           "PO-2001,CHAIR-STD,40,4,2027-01-05T17:00:00Z,,Acme\n")
+           "PO-2001,PRD-002,40,4,2027-01-05T17:00:00Z,,Acme\n")
     files = {"file": ("orders.csv", csv.encode(), "text/csv")}
     dry = (await client.post("/planning/import/orders", params={"dry_run": True}, files=files, headers=planner)).json()
     assert dry["dry_run"] and dry["valid_rows"] == 1 and not dry["errors"]
@@ -61,9 +61,9 @@ async def test_import_template_and_dry_run(client, as_):
 async def test_import_is_all_or_nothing_with_row_errors(client, as_):
     planner = await as_("planner")
     csv = ("﻿code,product_code,quantity,priority,due_at,release_at,customer\n"
-           "PO-3001,CHAIR-STD,10,3,2027-01-05T17:00:00Z,,\n"
+           "PO-3001,PRD-002,10,3,2027-01-05T17:00:00Z,,\n"
            "PO-3002,NOPE,10,3,2027-01-05T17:00:00Z,,\n"
-           "PO-3003,CHAIR-STD,-1,3,2027-01-05T17:00:00Z,,\n")
+           "PO-3003,PRD-002,-1,3,2027-01-05T17:00:00Z,,\n")
     res = await client.post("/planning/import/orders", files={"file": ("o.csv", csv.encode(), "text/csv")},
                             headers=planner)
     body = res.json()

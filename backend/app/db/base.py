@@ -5,9 +5,9 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, MetaData, func
+from sqlalchemy import DateTime, Enum, ForeignKey, MetaData, func
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column
 
 # Deterministic constraint names keep Alembic autogenerate diffs stable.
 NAMING_CONVENTION = {
@@ -47,3 +47,18 @@ class BaseModel(Base, UUIDPkMixin, TimestampMixin):
 def pg_enum(enum_cls: type[StrEnum], name: str) -> Enum:
     """Store enum *values* (lowercase) in a named PostgreSQL enum type."""
     return Enum(enum_cls, name=name, values_callable=lambda e: [m.value for m in e])
+
+
+class TenantMixin:
+    """Marks a table as owned by one company (organisation).
+
+    Rows are filtered and stamped automatically by app.db.tenancy; application code never has to
+    remember a WHERE organization_id = ... clause.
+    """
+
+    __tenant_nullable__ = False  # True only where platform-level rows exist (platform admins, platform audit)
+
+    @declared_attr
+    def organization_id(cls) -> Mapped[uuid.UUID]:
+        return mapped_column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"),
+                             index=True, nullable=cls.__tenant_nullable__)

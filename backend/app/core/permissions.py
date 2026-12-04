@@ -28,10 +28,13 @@ class Perm(StrEnum):
     AUDIT_READ_OWN = "audit:read_own"
     AI_MANAGE = "ai:manage"   # configure AI providers and keys
     AI_USE = "ai:use"         # chat with the assistant (answers are scoped to the caller's own permissions)
+    PLATFORM_MANAGE = "platform:manage"  # SaaS operator: create/suspend companies, view usage
 
 
 _P = Perm
 ROLE_PERMISSIONS: dict[Role, frozenset[Perm]] = {
+    # Platform admins run the SaaS. They manage companies but cannot open any company's planning data.
+    Role.PLATFORM_ADMIN: frozenset({_P.PLATFORM_MANAGE}),
     Role.ADMIN: frozenset({
         _P.USERS_MANAGE, _P.CONFIG_WRITE, _P.PLANNING_READ, _P.SCHEDULES_PUBLISHED, _P.RUNS_READ,
         _P.AUDIT_READ_ALL, _P.AI_MANAGE, _P.AI_USE,

@@ -30,7 +30,7 @@ import httpx
 import pytest
 from sqlalchemy import text
 
-from app.cli.seed import DEMO_PASSWORD, seed_admin, seed_demo
+from app.cli.seed import DEMO_COMPANIES, DEMO_PASSWORD, demo_email, seed_demo_company, seed_platform_admin
 from app.core.config import settings
 from app.core.events import get_redis
 from app.db.base import Base
@@ -40,11 +40,12 @@ from app.workers import jobs
 
 BACKEND = Path(__file__).resolve().parents[1]
 API = settings.API_V1_PREFIX
+FURNITURE, STEEL = DEMO_COMPANIES[0], DEMO_COMPANIES[1]
+# Default actors are the furniture company's staff; "steel_*" are a second, unrelated company.
 USERS = {
-    "admin": (settings.FIRST_ADMIN_EMAIL, settings.FIRST_ADMIN_PASSWORD),
-    "planner": ("planner@devplanner.io", DEMO_PASSWORD),
-    "manager": ("manager@devplanner.io", DEMO_PASSWORD),
-    "supervisor": ("supervisor@devplanner.io", DEMO_PASSWORD),
+    "platform": (settings.FIRST_ADMIN_EMAIL, settings.FIRST_ADMIN_PASSWORD),
+    **{role.value: (demo_email(FURNITURE, role), DEMO_PASSWORD) for role, _ in FURNITURE.people},
+    **{f"steel_{role.value}": (demo_email(STEEL, role), DEMO_PASSWORD) for role, _ in STEEL.people},
 }
 
 
@@ -74,8 +75,9 @@ async def fresh_data(database) -> AsyncIterator[None]:
         await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
     await get_redis().flushdb()
     async with SessionLocal() as session:
-        await seed_admin(session)
-        await seed_demo(session)
+        await seed_platform_admin(session)
+        for company in (FURNITURE, STEEL):
+            await seed_demo_company(session, company)
         await session.commit()
     yield
     await settle()

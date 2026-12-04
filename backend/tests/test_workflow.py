@@ -123,7 +123,7 @@ async def test_role_dashboards(client, as_, role, sections):
     may_be_empty = {"open_exceptions", "pending_approvals", "upcoming_maintenance"}
     for section in sections:
         assert dash[section] not in (None, []) or section in may_be_empty, section
-    assert dash["counters"]["active_orders"] == 8
+    assert dash["counters"]["active_orders"] == 6
     if role == "supervisor":
         assert dash["pending_approvals"] == [] and dash["users"] is None  # not visible to supervisors
     if role == "admin":
@@ -139,7 +139,7 @@ async def test_reports_summary_reflects_execution(client, as_):
     assert report["kpis"]["completed_operations"] == 1
     assert report["kpis"]["throughput_units"] == published["items"][0]["quantity"]
     mix = report["order_status_mix"]
-    assert mix["total"] == sum(mix[k] for k in ("on_track", "at_risk", "late", "pending")) == 8
+    assert mix["total"] == sum(mix[k] for k in ("on_track", "at_risk", "late", "pending")) == 6
 
 
 async def test_csv_export_of_published_schedule(client, as_):

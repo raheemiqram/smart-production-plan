@@ -21,14 +21,15 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import BaseModel, pg_enum
+from app.db.base import BaseModel, TenantMixin, pg_enum
 from app.models.enums import DowntimeKind, OrderStatus
 
 
-class FactoryConfig(BaseModel):
-    """Single-row, admin-managed factory configuration (FR2.10)."""
+class FactoryConfig(TenantMixin, BaseModel):
+    """One row per company: admin-managed factory configuration (FR2.10)."""
 
     __tablename__ = "factory_config"
+    __table_args__ = (UniqueConstraint("organization_id", name="uq_factory_config_organization"),)
 
     name: Mapped[str] = mapped_column(String(150), default="Main Factory")
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
@@ -44,10 +45,11 @@ class FactoryConfig(BaseModel):
     extra: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
 
 
-class Product(BaseModel):
+class Product(TenantMixin, BaseModel):
     __tablename__ = "products"
+    __table_args__ = (UniqueConstraint("organization_id", "code", name="uq_products_org_code"),)
 
-    code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    code: Mapped[str] = mapped_column(String(50), index=True)
     name: Mapped[str] = mapped_column(String(150))
     unit: Mapped[str] = mapped_column(String(20), default="pcs")
     description: Mapped[str | None] = mapped_column(Text)
@@ -60,7 +62,7 @@ class Product(BaseModel):
     )
 
 
-class RoutingOperation(BaseModel):
+class RoutingOperation(TenantMixin, BaseModel):
     """One manufacturing step; operations run in ``sequence`` order (BR3)."""
 
     __tablename__ = "routing_operations"
@@ -80,22 +82,24 @@ class RoutingOperation(BaseModel):
     product: Mapped[Product] = relationship(back_populates="operations")
 
 
-class Machine(BaseModel):
+class Machine(TenantMixin, BaseModel):
     __tablename__ = "machines"
+    __table_args__ = (UniqueConstraint("organization_id", "code", name="uq_machines_org_code"),)
 
-    code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    code: Mapped[str] = mapped_column(String(50), index=True)
     name: Mapped[str] = mapped_column(String(150))
     machine_type: Mapped[str] = mapped_column(String(50), index=True)
     capacity: Mapped[int] = mapped_column(Integer, default=1)  # parallel operations
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
-class Shift(BaseModel):
+class Shift(TenantMixin, BaseModel):
     """Recurring daily shift. ``end_time`` < ``start_time`` means overnight."""
 
     __tablename__ = "shifts"
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_shifts_org_name"),)
 
-    name: Mapped[str] = mapped_column(String(80), unique=True)
+    name: Mapped[str] = mapped_column(String(80))
     start_time: Mapped[time] = mapped_column(Time)
     end_time: Mapped[time] = mapped_column(Time)
     days_of_week: Mapped[list[int]] = mapped_column(ARRAY(Integer), default=lambda: [0, 1, 2, 3, 4])
@@ -103,12 +107,13 @@ class Shift(BaseModel):
     workers: Mapped[list[Worker]] = relationship(back_populates="shift")
 
 
-class Worker(BaseModel):
+class Worker(TenantMixin, BaseModel):
     """Workforce member; only planning-relevant fields are stored (NFR6.4)."""
 
     __tablename__ = "workers"
+    __table_args__ = (UniqueConstraint("organization_id", "code", name="uq_workers_org_code"),)
 
-    code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    code: Mapped[str] = mapped_column(String(50), index=True)
     name: Mapped[str] = mapped_column(String(150))
     skills: Mapped[list[str]] = mapped_column(ARRAY(String(50)), default=list)
     shift_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("shifts.id", ondelete="SET NULL"))
@@ -117,7 +122,7 @@ class Worker(BaseModel):
     shift: Mapped[Shift | None] = relationship(back_populates="workers")
 
 
-class MaintenanceWindow(BaseModel):
+class MaintenanceWindow(TenantMixin, BaseModel):
     __tablename__ = "maintenance_windows"
     __table_args__ = (CheckConstraint("end_at > start_at", name="window_order"),)
 
@@ -128,10 +133,11 @@ class MaintenanceWindow(BaseModel):
     notes: Mapped[str | None] = mapped_column(Text)
 
 
-class Material(BaseModel):
+class Material(TenantMixin, BaseModel):
     __tablename__ = "materials"
+    __table_args__ = (UniqueConstraint("organization_id", "code", name="uq_materials_org_code"),)
 
-    code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    code: Mapped[str] = mapped_column(String(50), index=True)
     name: Mapped[str] = mapped_column(String(150))
     unit: Mapped[str] = mapped_column(String(20), default="kg")
     on_hand_qty: Mapped[float] = mapped_column(Float, default=0)
@@ -139,7 +145,7 @@ class Material(BaseModel):
     incoming_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class ProductMaterial(BaseModel):
+class ProductMaterial(TenantMixin, BaseModel):
     """Bill of materials line: quantity of material consumed per product unit."""
 
     __tablename__ = "product_materials"
@@ -152,14 +158,15 @@ class ProductMaterial(BaseModel):
     product: Mapped[Product] = relationship(back_populates="materials")
 
 
-class ProductionOrder(BaseModel):
+class ProductionOrder(TenantMixin, BaseModel):
     __tablename__ = "production_orders"
     __table_args__ = (
         CheckConstraint("quantity > 0", name="quantity_positive"),
         CheckConstraint("priority BETWEEN 1 AND 5", name="priority_range"),
+        UniqueConstraint("organization_id", "code", name="uq_production_orders_org_code"),
     )
 
-    code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    code: Mapped[str] = mapped_column(String(50), index=True)
     product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"), index=True)
     quantity: Mapped[int] = mapped_column(Integer)
     priority: Mapped[int] = mapped_column(Integer, default=3)  # 1 = lowest, 5 = most urgent

@@ -1,14 +1,22 @@
-"""Idempotent bootstrap/demo data.
+"""Idempotent bootstrap / demo data.
 
-    python -m app.cli.seed            # admin user + factory config only
-    python -m app.cli.seed --demo     # + demo users and a realistic factory dataset
+    python -m app.cli.seed            # platform administrator only
+    python -m app.cli.seed --demo     # + four demo companies (one per industry template)
+
+Demo companies (password for every demo user: Password@123):
+
+    workspace code        industry            users (admin@ / planner@ / manager@ / supervisor@ + domain)
+    moratuwa-furniture    furniture           furniture.demo
+    colombo-steelworks    metal fabrication   steel.demo
+    ceylon-bakehouse      food & beverage     bakery.demo
+    kandy-apparel         apparel             apparel.demo
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import logging
-from datetime import UTC, datetime, time, timedelta
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,129 +25,84 @@ from app.core.config import settings
 from app.core.logging import configure_logging
 from app.core.security import hash_password
 from app.db.session import SessionLocal
-from app.models import (
-    Machine,
-    Material,
-    Product,
-    ProductionOrder,
-    ProductMaterial,
-    RoutingOperation,
-    Shift,
-    User,
-    Worker,
-)
-from app.models.enums import Role
-from app.services.planning import get_factory_config
+from app.db.tenancy import unscoped
+from app.models import Organization, User
+from app.models.enums import Industry, Role
+from app.tenancy.provisioning import add_user, apply_template, create_organization, email_taken
 
 logger = logging.getLogger("seed")
 DEMO_PASSWORD = "Password@123"
-DEMO_USERS = [
-    ("planner@devplanner.io", "Priya Planner", Role.PLANNER),
-    ("manager@devplanner.io", "Marcus Manager", Role.MANAGER),
-    ("supervisor@devplanner.io", "Sam Supervisor", Role.SUPERVISOR),
-]
 
 
-async def _get_or_create(session: AsyncSession, model, lookup: dict, **values):
-    obj = await session.scalar(select(model).filter_by(**lookup))
-    if obj is None:
-        obj = model(**lookup, **values)
-        session.add(obj)
-        await session.flush()
-    return obj
+@dataclass(frozen=True)
+class DemoCompany:
+    slug: str
+    name: str
+    industry: Industry
+    domain: str
+    people: tuple[tuple[Role, str], ...]
+    timezone: str = "Asia/Colombo"
 
 
-async def seed_admin(session: AsyncSession) -> None:
-    await _get_or_create(session, User, {"email": settings.FIRST_ADMIN_EMAIL.lower()}, full_name="System Admin",
-                         role=Role.ADMIN, hashed_password=hash_password(settings.FIRST_ADMIN_PASSWORD))
-    cfg = await get_factory_config(session)
-    cfg.name, cfg.target_units_per_day = "DevPlanner Demo Furniture Plant", 300
+DEMO_COMPANIES = (
+    DemoCompany("moratuwa-furniture", "Moratuwa Furniture Works", Industry.FURNITURE, "furniture.demo",
+                ((Role.ADMIN, "Kasun Jayasinghe"), (Role.PLANNER, "Amaya Perera"),
+                 (Role.MANAGER, "Sara Fernando"), (Role.SUPERVISOR, "Nimal Silva"))),
+    DemoCompany("colombo-steelworks", "Colombo Steelworks", Industry.METAL_FABRICATION, "steel.demo",
+                ((Role.ADMIN, "Ruwan Bandara"), (Role.PLANNER, "Dilini Wickrama"),
+                 (Role.MANAGER, "Arjun Mendis"), (Role.SUPERVISOR, "Chamara Silva"))),
+    DemoCompany("ceylon-bakehouse", "Ceylon Bakehouse", Industry.FOOD_BEVERAGE, "bakery.demo",
+                ((Role.ADMIN, "Ishara Gunawardena"), (Role.PLANNER, "Tharindu Perera"),
+                 (Role.MANAGER, "Nadeesha Rajapaksa"), (Role.SUPERVISOR, "Saman Kumara"))),
+    DemoCompany("kandy-apparel", "Kandy Apparel", Industry.APPAREL, "apparel.demo",
+                ((Role.ADMIN, "Malini Herath"), (Role.PLANNER, "Hiruni Dissanayake"),
+                 (Role.MANAGER, "Pradeep Senanayake"), (Role.SUPERVISOR, "Kumari Ekanayake"))),
+)
 
 
-async def seed_demo(session: AsyncSession) -> None:
-    for email, name, role in DEMO_USERS:
-        await _get_or_create(session, User, {"email": email}, full_name=name, role=role,
-                             hashed_password=hash_password(DEMO_PASSWORD))
+def demo_email(company: DemoCompany, role: Role) -> str:
+    return f"{role.value}@{company.domain}"
 
-    machines = [("CUT-01", "Laser cutter 1", "cutting"), ("CUT-02", "Laser cutter 2", "cutting"),
-                ("WLD-01", "Robot welder 1", "welding"), ("WLD-02", "Robot welder 2", "welding"),
-                ("PNT-01", "Powder-coat line", "painting"), ("ASM-01", "Assembly cell 1", "assembly"),
-                ("ASM-02", "Assembly cell 2", "assembly"), ("PCK-01", "Packing station", "packing")]
-    for code, name, mtype in machines:
-        await _get_or_create(session, Machine, {"code": code}, name=name, machine_type=mtype)
 
-    every_day = list(range(7))
-    day = await _get_or_create(session, Shift, {"name": "Day"}, start_time=time(6), end_time=time(14),
-                               days_of_week=every_day)
-    eve = await _get_or_create(session, Shift, {"name": "Evening"}, start_time=time(14), end_time=time(22),
-                               days_of_week=every_day)
-    skills = [["welding", "assembly"], ["welding"], ["painting"], ["assembly"], ["cutting", "assembly"], []]
-    for shift, prefix in ((day, "D"), (eve, "E")):
-        for i, skillset in enumerate(skills, start=1):
-            await _get_or_create(session, Worker, {"code": f"{prefix}-{i:02d}"}, name=f"{shift.name} operator {i}",
-                                 skills=skillset, shift_id=shift.id)
+async def seed_platform_admin(session: AsyncSession) -> None:
+    if not await email_taken(session, settings.FIRST_ADMIN_EMAIL):
+        with unscoped(session):
+            session.add(User(email=settings.FIRST_ADMIN_EMAIL.lower(), full_name="Platform Administrator",
+                             role=Role.PLATFORM_ADMIN, organization_id=None,
+                             hashed_password=hash_password(settings.FIRST_ADMIN_PASSWORD)))
+            await session.flush()
 
-    now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
-    steel = await _get_or_create(session, Material, {"code": "STEEL-TUBE"}, name="Steel tube 25mm", unit="m",
-                                 on_hand_qty=4000, incoming_qty=3000, incoming_at=now + timedelta(days=2))
-    powder = await _get_or_create(session, Material, {"code": "POWDER-BLK"}, name="Black powder coat", unit="kg",
-                                  on_hand_qty=600)
-    wood = await _get_or_create(session, Material, {"code": "OAK-PANEL"}, name="Oak panel", unit="pcs",
-                                on_hand_qty=500)
 
-    catalogue = {
-        "CHAIR-STD": ("Standard steel chair", [("Cut frame", "cutting", 10, 1.0, None),
-                                               ("Weld frame", "welding", 15, 1.5, "welding"),
-                                               ("Powder coat", "painting", 20, 0.5, "painting"),
-                                               ("Pack", "packing", 5, 0.3, None)],
-                      [(steel, 4.0), (powder, 0.3)]),
-        "TABLE-OAK": ("Oak dining table", [("Cut legs", "cutting", 15, 1.5, None),
-                                           ("Weld base", "welding", 20, 2.0, "welding"),
-                                           ("Assemble top", "assembly", 10, 3.0, "assembly"),
-                                           ("Pack", "packing", 5, 0.6, None)],
-                      [(steel, 6.0), (wood, 1.0)]),
-        "STOOL-BAR": ("Bar stool", [("Cut frame", "cutting", 10, 0.8, None),
-                                    ("Weld frame", "welding", 10, 1.2, "welding"),
-                                    ("Powder coat", "painting", 20, 0.4, "painting"),
-                                    ("Assemble seat", "assembly", 5, 1.0, "assembly"),
-                                    ("Pack", "packing", 5, 0.3, None)],
-                      [(steel, 3.0), (powder, 0.2)]),
-    }
-    products = {}
-    for code, (name, ops, bom) in catalogue.items():
-        product = await _get_or_create(session, Product, {"code": code}, name=name, unit="pcs")
-        products[code] = product
-        for seq, (op_name, mtype, setup, run, skill) in enumerate(ops, start=1):
-            await _get_or_create(session, RoutingOperation, {"product_id": product.id, "sequence": seq}, name=op_name,
-                                 machine_type=mtype, setup_minutes=setup, run_minutes_per_unit=run,
-                                 required_skill=skill)
-        for material, qty in bom:
-            await _get_or_create(session, ProductMaterial, {"product_id": product.id, "material_id": material.id},
-                                 qty_per_unit=qty)
-
-    orders = [("PO-1001", "CHAIR-STD", 120, 3, 2, "Acme Offices"), ("PO-1002", "TABLE-OAK", 40, 4, 3, "Hotel Lanka"),
-              ("PO-1003", "STOOL-BAR", 80, 2, 4, "Bistro Co"), ("PO-1004", "CHAIR-STD", 150, 5, 3, "City Schools"),
-              ("PO-1005", "TABLE-OAK", 30, 3, 5, "Home Living"), ("PO-1006", "STOOL-BAR", 60, 1, 6, "Pub Group"),
-              ("PO-1007", "CHAIR-STD", 90, 2, 6, "Cowork Hub"), ("PO-1008", "TABLE-OAK", 25, 4, 4, "Resort Bay")]
-    for code, product_code, qty, priority, due_days, customer in orders:
-        await _get_or_create(session, ProductionOrder, {"code": code}, product_id=products[product_code].id,
-                             quantity=qty, priority=priority, due_at=now + timedelta(days=due_days, hours=17 - now.hour),
-                             customer=customer)
+async def seed_demo_company(session: AsyncSession, company: DemoCompany) -> Organization:
+    with unscoped(session):
+        org = await session.scalar(select(Organization).where(Organization.slug == company.slug))
+    if org is None:
+        org = await create_organization(session, name=company.name, slug=company.slug, industry=company.industry,
+                                        timezone=company.timezone, country="Sri Lanka")
+    await apply_template(session, org)
+    for role, name in company.people:
+        email = demo_email(company, role)
+        if not await email_taken(session, email):
+            await add_user(session, org, email=email, full_name=name, role=role, password=DEMO_PASSWORD)
+    return org
 
 
 async def main(demo: bool) -> None:
     configure_logging()
     async with SessionLocal() as session:
-        await seed_admin(session)
+        await seed_platform_admin(session)
         if demo:
-            await seed_demo(session)
+            for company in DEMO_COMPANIES:
+                await seed_demo_company(session, company)
         await session.commit()
-    logger.info("Seed complete (demo=%s). Admin: %s", demo, settings.FIRST_ADMIN_EMAIL)
+    logger.info("Seed complete (demo=%s). Platform admin: %s", demo, settings.FIRST_ADMIN_EMAIL)
     if demo:
-        logger.info("Demo users (password %s): %s", DEMO_PASSWORD, ", ".join(u[0] for u in DEMO_USERS))
+        for c in DEMO_COMPANIES:
+            logger.info("  %-22s %s  (password %s)", c.slug, ", ".join(demo_email(c, r) for r, _ in c.people),
+                        DEMO_PASSWORD)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--demo", action="store_true", help="load demo users and factory data")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--demo", action="store_true", help="also create the four demo companies")
     asyncio.run(main(parser.parse_args().demo))
