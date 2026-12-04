@@ -86,6 +86,7 @@ async def build_planning_input(
         {
             "horizon_start": start,
             "horizon_end": end,
+            "timezone": cfg.timezone or "UTC",
             "config": SolverConfig(
                 objective=objective,
                 weight_tardiness=cfg.weight_tardiness,

@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { api, request, tokens } from "./api";
 import { setDisplayTimeZone } from "./format";
 import type { Me, TokenPair } from "./types";
@@ -37,7 +37,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const meQuery = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/auth/me"), enabled: !!hasToken, staleTime: 60_000, retry: false });
   const me = meQuery.data;
 
-  useEffect(() => { setDisplayTimeZone(me?.organization?.timezone); }, [me?.organization?.timezone]);
+  // Set synchronously so the very first authenticated render already formats in the company zone (idempotent).
+  setDisplayTimeZone(me?.organization?.timezone);
 
   const login = useCallback(async (email: string, password: string) => {
     const pair = await request<TokenPair>("/auth/login", { method: "POST", body: { email, password }, auth: false });

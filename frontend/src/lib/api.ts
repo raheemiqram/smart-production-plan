@@ -66,6 +66,8 @@ async function refreshTokens(): Promise<boolean> {
 export function onAuthExpired() {
   tokens.clear();
   if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+    // Hard navigation on purpose: clears all in-memory client state after the session ends.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign(`/login?expired=1`);
   }
 }

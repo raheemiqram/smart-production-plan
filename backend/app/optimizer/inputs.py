@@ -94,6 +94,7 @@ class OrderIn(_Frozen):
 class PlanningInput(_Frozen):
     horizon_start: datetime
     horizon_end: datetime
+    timezone: str = "UTC"  # factory timezone: shift times are local wall-clock times
     config: SolverConfig = Field(default_factory=SolverConfig)
     machines: list[MachineIn] = Field(default_factory=list)
     downtimes: list[DowntimeIn] = Field(default_factory=list)

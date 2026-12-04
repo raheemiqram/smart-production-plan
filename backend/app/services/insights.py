@@ -9,12 +9,13 @@ Definitions (also shown in the UI tooltips):
 from __future__ import annotations
 
 from collections import Counter
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from uuid import UUID
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.timeutil import local_day_bounds
 from app.models import (
     ApprovalRecord,
     AuditLog,
@@ -37,11 +38,6 @@ from app.models.enums import (
 
 ADHERENCE_GRACE = timedelta(minutes=15)
 OPEN_ORDER = ProductionOrder.status.notin_([OrderStatus.COMPLETED, OrderStatus.CANCELLED])
-
-
-def _day_bounds(day: date) -> tuple[datetime, datetime]:
-    start = datetime.combine(day, time.min, tzinfo=UTC)
-    return start, start + timedelta(days=1)
 
 
 async def _count(session: AsyncSession, model, *where) -> int:
@@ -76,21 +72,22 @@ async def machine_availability(session: AsyncSession, now: datetime) -> dict:
             "unavailable": states["unavailable"]}
 
 
-async def performance(session: AsyncSession, published: Schedule | None, days: int, today: date) -> list[dict]:
-    """Planned vs completed operations per day for the last `days` days (including today)."""
+async def performance(session: AsyncSession, published: Schedule | None, days: int, today: date,
+                      tz: tzinfo = UTC) -> list[dict]:
+    """Planned vs completed operations per factory-local day for the last `days` days (including today)."""
     first = today - timedelta(days=days - 1)
-    start, _ = _day_bounds(first)
-    _, end = _day_bounds(today)
+    start, _ = local_day_bounds(first, tz)
+    _, end = local_day_bounds(today, tz)
     planned: Counter = Counter()
     if published:
         rows = (await session.scalars(select(ScheduleItem.start_at).where(
             ScheduleItem.schedule_id == published.id, ScheduleItem.start_at >= start,
             ScheduleItem.start_at < end))).all()
-        planned.update(r.astimezone(UTC).date() for r in rows)
+        planned.update(r.astimezone(tz).date() for r in rows)
     done = (await session.scalars(select(ScheduleItem.actual_end_at).where(
         ScheduleItem.status == ItemStatus.DONE, ScheduleItem.actual_end_at >= start,
         ScheduleItem.actual_end_at < end))).all()
-    completed = Counter(r.astimezone(UTC).date() for r in done)
+    completed = Counter(r.astimezone(tz).date() for r in done)
     return [{"date": d.isoformat(), "planned": planned[d], "completed": completed[d]}
             for d in (first + timedelta(days=i) for i in range(days))]
 

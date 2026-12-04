@@ -1,21 +1,21 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Donut, PerformanceBars, ScoreRing } from "@/components/charts";
 import { DataTable } from "@/components/DataTable";
 import { ItemStatusModal, kpi, scheduleLabel, StatusPill, useItemStatus } from "@/components/domain";
-import { MiniTimeline } from "@/components/Gantt";
+import { MiniTimeline, type GanttItem } from "@/components/Gantt";
 import { Icon } from "@/components/Icon";
 import { ActivityRow, AlertRow, MaintenanceRow, TaskMini } from "@/components/rows";
 import { useToast } from "@/components/Toast";
 import { Badge, Button, Card, CardHeader, EmptyState, PageHeader, Progress, StatCard } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import { fmtDateTime, fmtLongDay, fmtShortDate, fmtTime, label, num, pct, relTime, ROLE_LABEL, statusLabel, toneFor } from "@/lib/format";
-import type { DashboardStats, DashItem } from "@/lib/types";
+import { dayKey, fmtDateTime, fmtLongDay, fmtShortDate, fmtTime, label, num, pct, relTime, ROLE_LABEL, statusLabel, toneFor } from "@/lib/format";
+import type { DashboardStats, DashItem, Page, ScheduleDetail, ScheduleSummary } from "@/lib/types";
 
 const activityIcon = (action: string) =>
   action.includes("publish") || action.includes("approve") ? "check" : action.includes("import") ? "upload"
@@ -64,8 +64,33 @@ function Performance({ d, span }: { d: DashboardStats; span: string }) {
   );
 }
 
+/** Items for the dashboard preview: the published schedule (so the first working day can be shown), else today's API preview. */
+function usePreviewItems(d: DashboardStats): GanttItem[] {
+  const published = useQuery({
+    queryKey: ["published", "dashboard-preview"], enabled: !!d.published_schedule,
+    queryFn: () => api.get<ScheduleDetail | null>("/schedules/published"),
+  });
+  return published.data?.items?.length ? published.data.items : d.schedule_preview;
+}
+
+/** Decisions this month, computed client-side when the API omits approved/rejected counters. */
+function useDecisionCounts(c: DashboardStats["counters"]) {
+  const q = useQuery({
+    queryKey: ["schedules", "decisions-month"], enabled: c.approved_this_month === undefined,
+    queryFn: () => api.get<Page<ScheduleSummary>>("/schedules", { limit: 200, include_scenarios: true }),
+  });
+  if (c.approved_this_month !== undefined) return { approved: c.approved_this_month, rejected: c.rejected_this_month ?? 0 };
+  const month = dayKey(new Date()).slice(0, 7);
+  const decided = (q.data?.items || []).filter((s) => s.decided_at && dayKey(s.decided_at).startsWith(month));
+  return {
+    approved: decided.filter((s) => ["approved", "published", "superseded"].includes(s.status)).length,
+    rejected: decided.filter((s) => s.status === "rejected").length,
+  };
+}
+
 export function PlannerDashboard({ d }: { d: DashboardStats }) {
   const router = useRouter();
+  const preview = usePreviewItems(d);
   const c = d.counters;
   const m = d.machine_availability;
   const me = useMe();
@@ -76,7 +101,7 @@ export function PlannerDashboard({ d }: { d: DashboardStats }) {
       <div className="kpi-grid planner-kpis">
         <StatCard label="Active orders" value={c.active_orders} note={`+${c.new_orders_this_week} this week`} noteTone="success" icon="orders" />
         <StatCard label="Available machines" value={m ? `${m.available}/${m.total}` : "—"} note={m?.total ? `${Math.round((m.available / m.total) * 100)}% available` : undefined} noteTone="success" icon="machine" />
-        <StatCard label="Scheduled operations" value={c.scheduled_operations ?? 0} note={`${c.operations_today ?? 0} today`} icon="calendar" tone="blue" />
+        <StatCard label="Scheduled operations" value={c.scheduled_operations ?? (d.published_schedule ? preview.length : 0)} note={`${c.operations_today ?? preview.filter((i) => dayKey(i.start_at) === dayKey(new Date())).length} today`} icon="calendar" tone="blue" />
         <StatCard label="Orders at risk" value={c.orders_at_risk} note={c.orders_at_risk ? "Needs review" : "On track"} noteTone={c.orders_at_risk ? "danger" : "success"} icon="alert" tone="red" />
         <StatCard label="Machine utilisation" value={pct(c.utilisation)} note={d.published_schedule ? "Published plan" : "No plan"} icon="chart" tone="purple" />
         <StatCard label="Pending approvals" value={c.pending_approvals} note="Awaiting manager" icon="clock" tone="amber" />
@@ -84,9 +109,9 @@ export function PlannerDashboard({ d }: { d: DashboardStats }) {
       <div className="dashboard-grid">
         <Card className="span-8">
           <CardHeader title="Production schedule preview"
-            sub={d.published_schedule ? `Published schedule · ${scheduleLabel(d.published_schedule)} · today` : "No published schedule yet"}
+            sub={d.published_schedule ? `Published schedule · ${scheduleLabel(d.published_schedule)}` : "No published schedule yet"}
             action={<Link className="text-link" href="/schedule">Open workspace →</Link>} />
-          {d.schedule_preview.length ? <MiniTimeline items={d.schedule_preview} />
+          {preview.length ? <MiniTimeline items={preview} />
             : <EmptyState icon="calendar" title={d.published_schedule ? "Nothing scheduled today" : "No published schedule"}
               message={d.published_schedule ? "Operations for today will appear here." : "Generate a schedule and submit it for approval."} />}
         </Card>
@@ -124,14 +149,15 @@ export function ManagerDashboard({ d }: { d: DashboardStats }) {
   const router = useRouter();
   const c = d.counters;
   const pk = d.published_schedule?.kpis;
+  const decisions = useDecisionCounts(c);
   return (
     <>
       <PageHeader title="Manager Decision Centre" subtitle="Approval, risk, and production performance overview"
         actions={<Button icon="check" onClick={() => router.push("/approvals")}>{c.pending_approvals ? `Review ${c.pending_approvals} Approval${c.pending_approvals > 1 ? "s" : ""}` : "Open Approvals"}</Button>} />
       <div className="kpi-grid manager-kpis">
         <StatCard label="Pending approvals" value={c.pending_approvals} note={c.pending_approvals ? "Needs review" : "Up to date"} noteTone={c.pending_approvals ? "warning" : "success"} icon="clock" tone="amber" />
-        <StatCard label="Approved schedules" value={c.approved_this_month ?? 0} note="This month" noteTone="success" icon="check" />
-        <StatCard label="Rejected schedules" value={c.rejected_this_month ?? 0} note="This month" icon="close" tone="red" />
+        <StatCard label="Approved schedules" value={decisions.approved} note="This month" noteTone="success" icon="check" />
+        <StatCard label="Rejected schedules" value={decisions.rejected} note="This month" icon="close" tone="red" />
         <StatCard label="Orders at risk" value={c.orders_at_risk} note={c.orders_at_risk ? "Needs review" : "On track"} noteTone={c.orders_at_risk ? "danger" : "success"} icon="alert" tone="red" />
       </div>
       <div className="dashboard-grid">

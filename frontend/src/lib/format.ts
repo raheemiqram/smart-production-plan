@@ -101,3 +101,18 @@ export function toLocalInput(v?: string | null) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 export function fromLocalInput(v: string) { return v ? new Date(v).toISOString() : null; }
+
+/** "Name (CODE)" unless the name already contains the code (template names often do). */
+export function withCode(code: string, name: string) {
+  return name.toLowerCase().includes(code.toLowerCase()) ? name : `${name} (${code})`;
+}
+
+/** Offset in minutes of the display time zone from UTC at the given instant. */
+export function tzOffsetMinutes(d: Date) {
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(d).map((p) => [p.type, p.value]));
+    const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+    return Math.round((asUtc - Math.floor(d.getTime() / 1000) * 1000) / 60000);
+  } catch { return -d.getTimezoneOffset(); }
+}

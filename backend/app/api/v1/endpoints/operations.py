@@ -20,6 +20,7 @@ from app.api.deps import (
 )
 from app.core import events
 from app.core.permissions import Perm, has_permission
+from app.core.timeutil import local_day_bounds, local_today, zone
 from app.models import (
     AuditLog,
     ExecutionException,
@@ -48,6 +49,7 @@ from app.schemas.operations import (
     ReportSummary,
 )
 from app.services import exceptions_svc, insights, notifications, optimisation
+from app.services.planning import get_factory_config
 from app.services.unit_of_work import commit
 
 router = APIRouter()
@@ -167,8 +169,10 @@ async def dashboard(session: SessionDep, user: CurrentUser):
     can = lambda perm: has_permission(user.role, perm)
     count = lambda model, *where: insights._count(session, model, *where)
     now = datetime.now(UTC)
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    month_start = day_start.replace(day=1)
+    tz = zone((await get_factory_config(session)).timezone)
+    today = local_today(tz, now)
+    day_start, day_end = local_day_bounds(today, tz)            # the factory's "today", as UTC instants
+    month_start, _ = local_day_bounds(today.replace(day=1), tz)
     published = await optimisation.published_schedule(session)
     risky = insights.late_order_codes(published)
 
@@ -191,14 +195,20 @@ async def dashboard(session: SessionDep, user: CurrentUser):
         counters["scheduled_operations"] = await count(ScheduleItem, ScheduleItem.schedule_id == published.id)
         counters["operations_today"] = await count(ScheduleItem, ScheduleItem.schedule_id == published.id,
                                                    ScheduleItem.start_at >= day_start,
-                                                   ScheduleItem.start_at < day_start + timedelta(days=1))
+                                                   ScheduleItem.start_at < day_end)
     if can(Perm.PLANNING_READ):
         stats.machine_availability = await insights.machine_availability(session, now)
         stats.upcoming_maintenance = await insights.upcoming_maintenance(session, now)
     if can(Perm.SCHEDULES_PUBLISHED):
-        preview = await insights.schedule_window(session, published, day_start, day_start + timedelta(days=1), 60)
+        preview = await insights.schedule_window(session, published, day_start, day_end, 60)
+        first_start = published and await session.scalar(
+            select(func.min(ScheduleItem.start_at)).where(ScheduleItem.schedule_id == published.id))
+        if not preview and first_start:
+            # Nothing on today's calendar (weekend, or a plan starting later): show its first working day.
+            first_day = max(first_start.astimezone(tz).date(), today)
+            preview = await insights.schedule_window(session, published, *local_day_bounds(first_day, tz), 60)
         stats.schedule_preview = [_item(i) for i in preview]
-        stats.performance = await insights.performance(session, published, 7, now.date())
+        stats.performance = await insights.performance(session, published, 7, today, tz)
     if can(Perm.RUNS_READ):
         runs = (await session.scalars(select(OptimisationRun).order_by(OptimisationRun.created_at.desc()).limit(5))).all()
         stats.recent_runs = [{"id": str(r.id), "status": r.status, "outcome": r.outcome, "trigger": r.trigger,
@@ -220,18 +230,19 @@ async def dashboard(session: SessionDep, user: CurrentUser):
         stats.recent_activity = await insights.recent_activity(
             session, None if can(Perm.AUDIT_READ_ALL) else user.id)
     if can(Perm.EXECUTION_UPDATE):
-        today = await insights.schedule_window(session, published, day_start, day_start + timedelta(days=1))
-        done = sum(1 for i in today if i.status == ItemStatus.DONE)
-        current = next((i for i in today if i.status == ItemStatus.IN_PROGRESS), None) \
-            or next((i for i in today if i.status == ItemStatus.PENDING and i.start_at <= now), None)
-        upcoming = [i for i in today if i.status == ItemStatus.PENDING and i is not current][:5]
-        stats.today = {"total": len(today), "done": done,
-                       "progress_pct": round(100 * done / len(today), 1) if today else None,
+        todays = await insights.schedule_window(session, published, day_start, day_end)
+        done = sum(1 for i in todays if i.status == ItemStatus.DONE)
+        current = next((i for i in todays if i.status == ItemStatus.IN_PROGRESS), None) \
+            or next((i for i in todays if i.status == ItemStatus.PENDING and i.start_at <= now), None)
+        upcoming = [i for i in todays if i.status == ItemStatus.PENDING and i is not current][:5]
+        stats.today = {"total": len(todays), "done": done,
+                       "progress_pct": round(100 * done / len(todays), 1) if todays else None,
                        "current_task": _item(current) if current else None,
                        "up_next": [_item(i) for i in upcoming]}
     if can(Perm.USERS_MANAGE):
         stats.users = await insights.user_overview(session, now)
         counters["users"], counters["active_users"] = stats.users["total"], stats.users["active"]
+    stats.counters = counters  # validation copied the dict above; publish the counters added since
     return stats
 
 
@@ -243,8 +254,9 @@ reports_router = APIRouter(prefix="/reports", tags=["Reports"])
 async def report_summary(session: SessionDep, days: int = Query(7, ge=1, le=90)):
     """Reports & KPIs page (FR9.5-9.7): adherence, utilisation, delivery, throughput, trend and order mix."""
     now = datetime.now(UTC)
+    tz = zone((await get_factory_config(session)).timezone)
     published = await optimisation.published_schedule(session)
-    trend = await insights.performance(session, published, days, now.date())
+    trend = await insights.performance(session, published, days, local_today(tz, now), tz)
     window_start = now - timedelta(days=days)
     completed_units = await session.scalar(select(func.coalesce(func.sum(ScheduleItem.completed_quantity), 0)).where(
         ScheduleItem.status == ItemStatus.DONE, ScheduleItem.actual_end_at >= window_start))

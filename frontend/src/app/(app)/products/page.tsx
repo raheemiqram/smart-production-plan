@@ -9,7 +9,7 @@ import { useToast } from "@/components/Toast";
 import { Badge, Button, Card, CardHeader, ConfirmDialog, EmptyState, ErrorState, LoadingState, PageHeader } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { fmtDate, num } from "@/lib/format";
+import { fmtDate, num, withCode } from "@/lib/format";
 import { byId, useAll } from "@/lib/hooks";
 import type { BomLine, Machine, Material, Page, Product, RoutingOperation } from "@/lib/types";
 
@@ -60,7 +60,7 @@ export default function ProductsPage() {
     { name: "run_minutes_per_unit", label: "Run time per unit (minutes)", type: "number", required: true, min: 0.01 },
   ];
   const bomFields: FieldSpec[] = [
-    { name: "material_id", label: "Material", type: "select", required: true, options: (materials.data || []).map((m) => ({ value: m.id, label: `${m.code} · ${m.name} (${m.unit})` })) },
+    { name: "material_id", label: "Material", type: "select", required: true, options: (materials.data || []).map((m) => ({ value: m.id, label: `${withCode(m.code, m.name)} · ${m.unit}` })) },
     { name: "qty_per_unit", label: "Quantity per unit", type: "number", required: true, min: 0.0001 },
   ];
 

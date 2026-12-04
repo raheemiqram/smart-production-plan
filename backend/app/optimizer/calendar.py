@@ -6,21 +6,26 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from app.core.timeutil import zone
 from app.optimizer.inputs import PlanningInput, ShiftIn
 
 Interval = tuple[int, int]  # minutes from horizon start, [start, end)
 
 
 def shift_intervals(shift: ShiftIn, data: PlanningInput) -> list[Interval]:
-    """Every occurrence of ``shift`` clipped to the planning horizon."""
+    """Every occurrence of ``shift`` clipped to the planning horizon.
+
+    Shift times and weekdays are wall-clock values in the factory's timezone (DST-aware).
+    """
+    tz = zone(data.timezone)
     out: list[Interval] = []
-    day = data.horizon_start.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
-    while day < data.horizon_end:
+    day = data.horizon_start.astimezone(tz).date() - timedelta(days=1)
+    last = data.horizon_end.astimezone(tz).date()
+    while day <= last:
         if day.weekday() in shift.days_of_week:
-            start = datetime.combine(day.date(), shift.start_time, tzinfo=day.tzinfo)
-            end = datetime.combine(day.date(), shift.end_time, tzinfo=day.tzinfo)
-            if end <= start:  # overnight shift
-                end += timedelta(days=1)
+            start = datetime.combine(day, shift.start_time, tzinfo=tz)
+            end_day = day + timedelta(days=1) if shift.end_time <= shift.start_time else day  # overnight
+            end = datetime.combine(end_day, shift.end_time, tzinfo=tz)
             s, e = max(0, data.minutes(start)), min(data.horizon_minutes, data.minutes(end))
             if e > s:
                 out.append((s, e))

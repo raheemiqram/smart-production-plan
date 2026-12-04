@@ -8,8 +8,8 @@ import { ResourceCrud, type CrudConfig } from "@/components/ResourceCrud";
 import { Badge, Button, Card, CardHeader, PageHeader, Progress, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { fmtDateTime, label, num, pct } from "@/lib/format";
-import { byId, useAll } from "@/lib/hooks";
+import { fmtDateTime, label, num, pct, withCode } from "@/lib/format";
+import { byId, useAll, useNow } from "@/lib/hooks";
 import type { Machine, MaintenanceWindow, Material, ReportSummary, Shift, Worker } from "@/lib/types";
 
 type Tab = "machines" | "maintenance" | "workers" | "shifts" | "materials";
@@ -32,10 +32,10 @@ export default function ResourcesPage() {
   const util = new Map((report.data?.machine_utilisation || []).map((m) => [m.machine_id, m.utilisation_pct]));
   const machineMap = byId(machines.data);
   const shiftMap = byId(shifts.data);
-  const now = Date.now();
+  const now = useNow();
   const inMaint = new Set((maint.data || []).filter((w) => new Date(w.start_at).getTime() <= now && new Date(w.end_at).getTime() >= now).map((w) => w.machine_id));
   const machineTypes = [...new Set((machines.data || []).map((m) => m.machine_type))];
-  const machineOpts = (machines.data || []).map((m) => ({ value: m.id, label: `${m.code} · ${m.name}` }));
+  const machineOpts = (machines.data || []).map((m) => ({ value: m.id, label: withCode(m.code, m.name) }));
 
   const configs: Record<Tab, CrudConfig<never>> = {
     machines: {
@@ -47,7 +47,7 @@ export default function ResourcesPage() {
         { name: "is_active", label: "Active (available to the scheduler)", type: "checkbox" },
       ] satisfies FieldSpec[],
       columns: [
-        { key: "code", header: "Resource", render: (m: Machine) => <b>{m.code} · {m.name}</b> },
+        { key: "code", header: "Resource", render: (m: Machine) => <b>{withCode(m.code, m.name)}</b> },
         { key: "type", header: "Type", render: (m: Machine) => label(m.machine_type) },
         { key: "cap", header: "Capacity", render: (m: Machine) => m.capacity },
         { key: "av", header: "Availability", render: (m: Machine) => !m.is_active ? <Badge tone="neutral">Inactive</Badge> : inMaint.has(m.id) ? <Badge tone="warning">In maintenance</Badge> : <Badge tone="success">Available</Badge> },
@@ -64,7 +64,7 @@ export default function ResourcesPage() {
         { name: "notes", label: "Notes", type: "textarea" },
       ],
       columns: [
-        { key: "m", header: "Resource", render: (w: MaintenanceWindow) => <b>{machineMap.get(w.machine_id)?.code ?? "…"} · {machineMap.get(w.machine_id)?.name ?? ""}</b> },
+        { key: "m", header: "Resource", render: (w: MaintenanceWindow) => <b>{machineMap.get(w.machine_id) ? withCode(machineMap.get(w.machine_id)!.code, machineMap.get(w.machine_id)!.name) : "…"}</b> },
         { key: "k", header: "Type", render: (w: MaintenanceWindow) => <Badge tone={w.kind === "breakdown" ? "danger" : "warning"}>{label(w.kind)}</Badge> },
         { key: "s", header: "Start", render: (w: MaintenanceWindow) => fmtDateTime(w.start_at) },
         { key: "e", header: "End", render: (w: MaintenanceWindow) => fmtDateTime(w.end_at) },
@@ -107,7 +107,7 @@ export default function ResourcesPage() {
         { name: "incoming_qty", label: "Incoming quantity", type: "number", min: 0, default: "0" }, { name: "incoming_at", label: "Incoming at", type: "datetime" },
       ],
       columns: [
-        { key: "c", header: "Material", render: (m: Material) => <b>{m.code} · {m.name}</b> },
+        { key: "c", header: "Material", render: (m: Material) => <b>{withCode(m.code, m.name)}</b> },
         { key: "o", header: "On hand", render: (m: Material) => `${num(m.on_hand_qty, 2)} ${m.unit}` },
         { key: "i", header: "Incoming", render: (m: Material) => m.incoming_qty ? `${num(m.incoming_qty, 2)} ${m.unit} · ${fmtDateTime(m.incoming_at)}` : "—" },
         { key: "s", header: "Status", render: (m: Material) => m.on_hand_qty > 0 ? <Badge tone="success">Available</Badge> : m.incoming_qty ? <Badge tone="warning">Awaiting delivery</Badge> : <Badge tone="danger">Out of stock</Badge> },
@@ -131,7 +131,7 @@ export default function ResourcesPage() {
               <Card className="resource-card" key={m.id}>
                 <div className="resource-icon"><Icon name="machine" /></div>
                 <Badge tone={state[1] as "success"}>{state[0]}</Badge>
-                <b>{m.name} {m.code}</b>
+                <b>{withCode(m.code, m.name)}</b>
                 <span>Planned utilisation <strong>{pct(u)}</strong></span>
                 <Progress slim value={u} />
               </Card>

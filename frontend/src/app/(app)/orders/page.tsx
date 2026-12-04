@@ -7,7 +7,7 @@ import { ResourceCrud } from "@/components/ResourceCrud";
 import { StatusPill } from "@/components/domain";
 import { Badge, Button, Card, PageHeader, SelectField } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
-import { fmtDate, PRIORITY_LABEL, priorityTone } from "@/lib/format";
+import { fmtDate, PRIORITY_LABEL, priorityTone, withCode } from "@/lib/format";
 import { byId, useAll, useUrlParam } from "@/lib/hooks";
 import type { Product, ProductionOrder } from "@/lib/types";
 
@@ -30,7 +30,7 @@ export default function OrdersPage() {
 
   const fields: FieldSpec[] = [
     { name: "code", label: "Order ID", required: true, placeholder: "e.g. ORD-101" },
-    { name: "product_id", label: "Product", type: "select", required: true, options: (products.data || []).map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` })) },
+    { name: "product_id", label: "Product", type: "select", required: true, options: (products.data || []).map((p) => ({ value: p.id, label: withCode(p.code, p.name) })) },
     { name: "quantity", label: "Quantity", type: "number", required: true, min: 1, integer: true },
     { name: "due_at", label: "Due date", type: "datetime", required: true },
     { name: "priority", label: "Priority", type: "select", required: true, options: PRIORITIES, default: "3" },
