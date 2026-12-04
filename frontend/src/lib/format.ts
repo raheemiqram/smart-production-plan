@@ -17,6 +17,10 @@ export const fmtShortDate = fmt({ day: "2-digit", month: "short" });
 export const fmtTime = fmt({ hour: "2-digit", minute: "2-digit", hour12: false });
 export const fmtDateTime = fmt({ day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 export const fmtWeekday = fmt({ weekday: "short", day: "2-digit" });
+/** Hour of day (0-23) in the company's timezone, for greetings and "today" logic. */
+export function companyHour(d: Date = new Date()) {
+  return Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }).format(d));
+}
 export const fmtLongDay = fmt({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
 /** Calendar day (YYYY-MM-DD) of a timestamp in the display zone. */
@@ -116,3 +120,10 @@ export function tzOffsetMinutes(d: Date) {
     return Math.round((asUtc - Math.floor(d.getTime() / 1000) * 1000) / 60000);
   } catch { return -d.getTimezoneOffset(); }
 }
+
+/** Display names of the backend's industry templates (app/tenancy/templates.py). */
+const INDUSTRIES: Record<string, string> = {
+  furniture: "Furniture", metal_fabrication: "Metal fabrication", food_beverage: "Food & beverage",
+  apparel: "Apparel & textile", blank: "Blank workspace",
+};
+export const industryLabel = (s?: string | null) => (s && INDUSTRIES[s]) || label(s);

@@ -6,7 +6,7 @@ import { useToast } from "@/components/Toast";
 import { Button, Card, FormError, PageHeader, TextField } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { useMe } from "@/lib/auth";
-import { displayTimeZone, fmtDateTime, label, ROLE_LABEL } from "@/lib/format";
+import { displayTimeZone, fmtDateTime, industryLabel, ROLE_LABEL } from "@/lib/format";
 import { validatePassword } from "@/lib/validate";
 import type { Me } from "@/lib/types";
 
@@ -58,7 +58,7 @@ export default function ProfilePage() {
             <div className="kv-list">
               <div>Company<b>{me.organization?.name ?? "DevPlanner Platform"}</b></div>
               {me.organization && <div>Workspace code<b>{me.organization.slug}</b></div>}
-              {me.organization && <div>Industry<b>{label(me.organization.industry)}</b></div>}
+              {me.organization && <div>Industry<b>{industryLabel(me.organization.industry)}</b></div>}
               <div>Time zone<b>{me.organization?.timezone ?? displayTimeZone()}</b></div>
               <div>Role<b>{ROLE_LABEL[me.role]}</b></div>
               {me.department && <div>Department<b>{me.department}</b></div>}

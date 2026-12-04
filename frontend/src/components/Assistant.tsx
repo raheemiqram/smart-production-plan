@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "@/lib/api";
 import { useMe } from "@/lib/auth";
 import type { AIStatus, ChatResponse, ChatTurn } from "@/lib/types";
+import { Markdown } from "./Markdown";
 import { Icon } from "./Icon";
 
 const SUGGESTIONS: Record<string, string[]> = {
@@ -60,7 +61,8 @@ export function Assistant({ open, onClose, status, scheduleId }: { open: boolean
           <div className="message"><span><Icon name="spark" /></span><p>Hello, {firstName}. I can explain schedules, orders, resource availability and production risks using your company&apos;s live data. I can&apos;t change schedules or permissions.</p></div>
           {messages.map((m, i) => (
             <div className={`message ${m.role === "user" ? "user" : "ai"}`} key={i}>
-              {m.role === "assistant" && <span><Icon name="spark" /></span>}<p>{m.content}</p>
+              {m.role === "assistant" && <span><Icon name="spark" /></span>}
+              {m.role === "assistant" ? <div className="bubble"><Markdown text={m.content} /></div> : <p>{m.content}</p>}
             </div>
           ))}
           {busy && <div className="message"><span><Icon name="spark" /></span><div className="typing" aria-label="Assistant is typing"><i /><i /><i /></div></div>}

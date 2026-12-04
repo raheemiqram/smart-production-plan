@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import io
 from datetime import UTC, datetime
 from uuid import UUID
@@ -24,6 +25,7 @@ from app.core.exceptions import (
     ValidationFailedError,
 )
 from app.core.permissions import Perm, has_permission
+from app.core.timeutil import local_day_bounds, zone
 from app.models import Schedule, ScheduleItem
 from app.models.enums import ApprovalAction, ItemStatus, ScheduleStatus
 from app.optimizer import kpis
@@ -39,6 +41,7 @@ from app.schemas.scheduling import (
     ScheduleSummary,
 )
 from app.services import approval, audit, optimisation
+from app.services.planning import get_factory_config
 from app.services.unit_of_work import commit, queue_event
 
 router = APIRouter(prefix="/schedules", tags=["Schedules"])
@@ -58,7 +61,7 @@ async def list_schedules(session: SessionDep, page: PageDep, status: ScheduleSta
 
 @router.get("/published", response_model=ScheduleDetail | None,
             dependencies=[require(Perm.SCHEDULES_PUBLISHED)])
-async def current_published(session: SessionDep, machine_id: UUID | None = None, date: datetime | None = None):
+async def current_published(session: SessionDep, machine_id: UUID | None = None, date: dt.date | None = None):
     """Active execution baseline for web & mobile clients (FR7.1, FR9.5 filters)."""
     current = await optimisation.published_schedule(session)
     if current is None:
@@ -68,8 +71,9 @@ async def current_published(session: SessionDep, machine_id: UUID | None = None,
     items = result.items
     if machine_id:
         items = [i for i in items if i.machine_id == machine_id]
-    if date:
-        items = [i for i in items if i.start_at.date() <= date.date() <= i.end_at.date()]
+    if date:  # a calendar day in the factory's timezone; keep operations overlapping it
+        day_start, day_end = local_day_bounds(date, zone((await get_factory_config(session)).timezone))
+        items = [i for i in items if i.start_at < day_end and i.end_at > day_start]
     return result.model_copy(update={"items": items})
 
 

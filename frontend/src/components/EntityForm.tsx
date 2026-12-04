@@ -60,7 +60,7 @@ export function FormFields({ fields, values, setValues, errors }: { fields: Fiel
   return (
     <div className="modal-grid">
       {fields.map((f) => {
-        const common = { key: f.name, label: f.label, error: errors[f.name], hint: f.hint };
+        const common = { label: f.label, error: errors[f.name], hint: f.hint };
         const wrap = (node: ReactNode) => <div key={f.name} style={f.full || f.type === "textarea" || f.type === "days" ? { gridColumn: "1 / -1" } : undefined}>{node}</div>;
         switch (f.type) {
           case "select":

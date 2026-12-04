@@ -138,13 +138,12 @@ export default function ApprovalsPage() {
           <CardHeader title={tab === "pending" ? "Awaiting your decision" : "Approval history"} sub={`${list.query.data?.total ?? 0} schedules · newest first`}
             action={tab === "all" && <SelectField srLabel label="Status" value={status} onChange={(e) => setStatus(e.target.value)} placeholder="All statuses"
               options={[{ value: "generated", label: "Candidate" }, { value: "pending_approval", label: "Pending approval" }, { value: "approved", label: "Approved" }, { value: "published", label: "Published" }, { value: "rejected", label: "Rejected" }, { value: "superseded", label: "Superseded" }]} />} />
-          <DataTable rows={rows} rowKey={(r) => r.id} loading={list.query.isLoading} error={list.query.error} onRetry={() => list.query.refetch()} minWidth={520}
+          <DataTable rows={rows} rowKey={(r) => r.id} loading={list.query.isLoading} error={list.query.error} onRetry={() => list.query.refetch()} minWidth={400}
             pagination={list.pagination && { ...list.pagination, noun: "schedules" }}
             onRowClick={(r) => setPicked(r.id)} rowClassName={(r) => (r.id === selected ? "selected-row" : "")}
             empty={{ icon: "check", title: tab === "pending" ? "Nothing awaiting approval" : "No schedules yet", message: tab === "pending" ? "You're all caught up." : undefined }}
             columns={[
               { key: "s", header: "Schedule", render: (r) => <b>{r.name}{r.scenario_id && <Badge tone="purple" className="ml-2">Scenario</Badge>}</b> },
-              { key: "v", header: "Version", render: (r) => `v${r.version}` },
               { key: "t", header: "Submitted", render: (r) => r.submitted_at ? relTime(r.submitted_at) : "—" },
               { key: "st", header: "Status", render: (r) => <StatusPill status={r.status} /> },
               { key: "a", header: "", render: (r) => <button className="text-link" onClick={() => setPicked(r.id)}>{canDecide && r.status === "pending_approval" ? "Review" : "View"}</button> },

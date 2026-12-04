@@ -100,7 +100,7 @@ export function AIProviders() {
   };
 
   return (
-    <Card>
+    <Card data-testid="ai-providers">
       <CardHeader title="AI assistant providers"
         sub={status.data?.enabled ? `Assistant enabled · ${status.data.provider} · ${status.data.model}` : "Assistant disabled — add a provider and activate it to enable the assistant for your company."}
         action={<div className="flex gap-2 flex-wrap">
@@ -110,7 +110,7 @@ export function AIProviders() {
       {providers.isLoading ? <LoadingState rows={2} /> : providers.error ? <ErrorState error={providers.error} onRetry={() => providers.refetch()} /> : !providers.data?.length ? (
         <EmptyState icon="spark" title="No AI providers configured" message="Supported: Anthropic, OpenAI and OpenAI-compatible APIs (Azure, Gemini, Groq, OpenRouter, Ollama)." />
       ) : (
-        <div data-testid="ai-providers">
+        <div>
           {providers.data.map((p) => {
             const t = tests[p.id];
             return (

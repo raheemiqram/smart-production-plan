@@ -118,8 +118,8 @@ export interface DashboardStats {
   counters: {
     open_exceptions: number; pending_approvals: number; candidates: number; active_runs: number; active_orders: number;
     new_orders_this_week: number; orders_at_risk: number; utilisation: number | null; on_time_rate: number | null;
-    target_attainment: number | null; scheduled_operations?: number; operations_today?: number;
-    approved_this_month?: number; rejected_this_month?: number; users?: number; active_users?: number;
+    target_attainment: number | null; scheduled_operations: number; operations_today: number;
+    approved_this_month: number; rejected_this_month: number; users: number; active_users: number;
   };
   published_schedule: ScheduleRef | null;
   recent_runs: { id: UUID; status: RunStatus; outcome: SolverOutcome | null; trigger: string; created_at: ISODate; name: string | null }[];
@@ -129,7 +129,7 @@ export interface DashboardStats {
   schedule_preview: DashItem[];
   performance: { date: string; planned: number; completed: number }[];
   upcoming_maintenance: { id: UUID; machine_code: string; machine_name: string; kind: DowntimeKind; notes: string | null; start_at: ISODate; end_at: ISODate; active: boolean }[];
-  recent_activity: { id: UUID; action: string; actor: string; entity_type: string; entity_id: string | null; summary: string | null; created_at: ISODate }[];
+  recent_activity: { id: UUID; action: string; title: string; actor: string; entity_type: string; entity_id: string | null; summary: string | null; created_at: ISODate }[];
   at_risk_orders: string[];
   today: { total: number; done: number; progress_pct: number | null; current_task: DashItem | null; up_next: DashItem[] } | null;
   users: {

@@ -65,3 +65,13 @@ async def test_dashboard_returns_counters_added_after_the_basics(client, as_):
     assert manager["approved_this_month"] >= 1 and "rejected_this_month" in manager
     admin = (await client.get("/dashboard", headers=await as_("admin"))).json()["counters"]
     assert admin["users"] == 4 and admin["active_users"] == 4
+
+
+async def test_published_date_filter_uses_the_factory_day(client, as_):
+    published = await publish_new_schedule(client, as_)
+    tz = zone("Asia/Colombo")
+    first = min(datetime.fromisoformat(i["start_at"]) for i in published["items"]).astimezone(tz).date()
+    sup = await as_("supervisor")
+    day = (await client.get("/schedules/published", params={"date": first.isoformat()}, headers=sup)).json()["items"]
+    assert day and all(datetime.fromisoformat(i["start_at"]).astimezone(tz).date() <= first
+                       <= datetime.fromisoformat(i["end_at"]).astimezone(tz).date() for i in day)

@@ -92,3 +92,11 @@ async def test_factory_config_is_admin_only_and_audited(client, as_):
 async def test_priority_filter_limits_orders(client, as_):
     run = await run_and_wait(client, await as_("planner"), min_priority=5)
     assert run["params"]["orders"] < 8
+
+
+async def test_validation_errors_use_the_standard_error_envelope(client, as_):
+    res = await client.post("/planning/machines", json={"code": "", "name": "x"}, headers=await as_("planner"))
+    assert res.status_code == 422
+    error = res.json()["error"]
+    assert error["code"] == "validation_error" and error["message"]
+    assert {d["field"] for d in error["details"]} >= {"machine_type"}

@@ -7,7 +7,7 @@ import { Icon } from "@/components/Icon";
 import { useToast } from "@/components/Toast";
 import { Badge, Button, Card, CardHeader, Checkbox, ConfirmDialog, ErrorState, FormError, LoadingState, Modal, PageHeader, SelectField, StatCard, TextField } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import { fmtDate, fmtDateTime, label, num, relTime } from "@/lib/format";
+import { fmtDate, fmtDateTime, industryLabel, num, relTime } from "@/lib/format";
 import { usePagedList } from "@/lib/hooks";
 import type { Industry, Organization, PlatformStats, Template } from "@/lib/types";
 import { isEmail, validatePassword } from "@/lib/validate";
@@ -101,7 +101,7 @@ function CompanyDrawer({ org, onClose }: { org: Organization; onClose: () => voi
       <div className="drawer-scrim" onClick={onClose} />
       <aside className="drawer" role="dialog" aria-modal="true" aria-label={`${o.name} details`}>
         <div className="drawer-head">
-          <div><div className="modal-title">{o.name}</div><div className="card-sub"><span className="code-pill">{o.slug}</span> · {label(o.industry)} · created {fmtDate(o.created_at)}</div></div>
+          <div><div className="modal-title">{o.name}</div><div className="card-sub"><span className="code-pill">{o.slug}</span> · {industryLabel(o.industry)} · created {fmtDate(o.created_at)}</div></div>
           <button className="close" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
         </div>
         <div className="drawer-body">
@@ -160,7 +160,7 @@ export default function PlatformPage() {
         </div>
       )}
       <div className="dashboard-grid">
-        <Card className="span-8">
+        <Card className="span-12">
           <CardHeader title="Company workspaces" sub="Click a company to view usage, edit settings or suspend access" />
           <DataTable rows={query.data?.items} rowKey={(o) => o.id} loading={query.isLoading} error={query.error} onRetry={() => query.refetch()}
             pagination={pagination && { ...pagination, noun: "companies" }} onRowClick={setOpen}
@@ -172,18 +172,18 @@ export default function PlatformPage() {
             columns={[
               { key: "n", header: "Company", render: (o) => <><b>{o.name}</b><div className="card-sub" style={{ marginTop: 2 }}>{o.country || o.timezone}</div></> },
               { key: "s", header: "Workspace code", render: (o) => <span className="code-pill">{o.slug}</span> },
-              { key: "i", header: "Industry", render: (o) => label(o.industry) },
+              { key: "i", header: "Industry", render: (o) => industryLabel(o.industry) },
               { key: "u", header: "Users", render: (o) => `${o.active_users} / ${o.users}` },
               { key: "o", header: "Open orders", render: (o) => o.open_orders },
               { key: "l", header: "Last activity", render: (o) => o.last_activity_at ? relTime(o.last_activity_at) : "—" },
               { key: "st", header: "Status", render: (o) => o.is_active ? <Badge tone="success">Active</Badge> : <Badge tone="danger">Suspended</Badge> },
             ]} />
         </Card>
-        <Card className="span-4">
+        <Card className="span-12">
           <CardHeader title="Companies by industry" />
-          <div className="role-bars">
+          <div className="role-bars industry-bars">
             {Object.entries(s?.by_industry || {}).map(([k, v]) => (
-              <div key={k}><span>{label(k)}<b>{v}</b></span><i><em style={{ width: `${(v / Math.max(1, ...Object.values(s!.by_industry))) * 100}%` }} /></i></div>
+              <div key={k}><span>{industryLabel(k)}<b>{v}</b></span><i><em style={{ width: `${(v / Math.max(1, ...Object.values(s!.by_industry))) * 100}%` }} /></i></div>
             ))}
           </div>
         </Card>

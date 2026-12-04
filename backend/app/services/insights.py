@@ -136,8 +136,47 @@ async def recent_activity(session: AsyncSession, actor_id: UUID | None = None, l
     if actor_id:
         query = query.where(AuditLog.actor_id == actor_id)
     rows = (await session.scalars(query.order_by(AuditLog.created_at.desc()).limit(limit))).all()
-    return [{"id": str(a.id), "action": a.action, "actor": a.actor_label, "entity_type": a.entity_type,
-             "entity_id": a.entity_id, "summary": a.summary, "created_at": a.created_at} for a in rows]
+    return [{"id": str(a.id), "action": a.action, "title": describe_activity(a), "actor": a.actor_label,
+             "entity_type": a.entity_type, "entity_id": a.entity_id, "summary": a.summary,
+             "created_at": a.created_at} for a in rows]
+
+
+_VERBS = {"created": "added", "updated": "updated", "deleted": "deleted", "activated": "activated",
+          "disabled": "disabled", "suspended": "suspended"}
+_SCHEDULE = {"submit": "submitted for approval", "approve": "approved", "reject": "rejected", "publish": "published"}
+_FIXED = {"config.updated": "Factory configuration updated", "auth.registered": "Access requested",
+          "auth.reset_requested": "Password reset requested", "optimisation.failed": "Optimisation failed"}
+
+
+def describe_activity(entry: AuditLog) -> str:
+    """One plain-language line for activity feeds (the raw action stays available for the audit log)."""
+    domain, _, verb = entry.action.partition(".")
+    changes = entry.changes or {}
+    if entry.action in _FIXED:
+        return _FIXED[entry.action]
+    if domain == "schedule" and verb in _SCHEDULE:
+        name = (entry.summary or "Schedule").split(":")[0]
+        return f"{name} {_SCHEDULE[verb]}"
+    if entry.action == "optimisation.queued":
+        return "Auto re-plan started" if (entry.summary or "").startswith("auto") else "Optimisation run started"
+    if entry.action == "optimisation.finished":
+        outcome = (entry.summary or "").removeprefix("Outcome: ").replace("_", " ")
+        return f"Optimisation finished ({outcome})" if outcome else "Optimisation finished"
+    if entry.action == "exception.reported":
+        return f"Exception reported: {entry.summary}" if entry.summary else "Exception reported"
+    if entry.action == "execution.item_status":
+        status = changes.get("status")
+        new = status[-1] if isinstance(status, list) and status else None
+        label = str(new).replace("_", " ") if new else "updated"
+        return f"{entry.summary} marked {label}" if entry.summary else f"Operation marked {label}"
+    if entry.summary and domain in ("schedule", "planning", "scenario"):
+        return entry.summary
+    noun = {"ai_provider": "AI provider", "organization": "Company", "user": "User", "bom": "Bill of materials line",
+            "scenario": "Scenario"}.get(domain) or domain.replace("_", " ").capitalize().removesuffix("s")
+    ident = changes.get("code") or changes.get("name") or changes.get("email")
+    ident = ident[-1] if isinstance(ident, list) else ident
+    text = f"{noun} {_VERBS.get(verb, verb.replace('_', ' '))}"
+    return f"{text}: {ident}" if isinstance(ident, str) and ident else text
 
 
 async def schedule_window(session: AsyncSession, published: Schedule | None, start: datetime, end: datetime,

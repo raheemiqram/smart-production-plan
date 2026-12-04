@@ -131,6 +131,12 @@ h1 { margin: 0; }
 
 /* Assistant */
 .message p { font-size: 13px; white-space: pre-wrap; }
+.message .bubble { max-width: 83%; padding: 10px 12px; background: white; border: 1px solid var(--border); border-radius: 4px 12px 12px 12px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.message .bubble .md p { all: unset; display: block; margin: 0 0 8px; }
+.message .bubble .md > :last-child { margin-bottom: 0; }
+.message .bubble ul, .message .bubble ol { margin: 0 0 8px; padding-left: 18px; }
+.message .bubble li { margin: 2px 0; }
+.message .bubble code { font-size: 12px; background: #f1f5f9; padding: 1px 4px; border-radius: 4px; }
 .assistant-head b, .assistant-head small { font-size: 13px; } .assistant-head small { font-size: 11px; }
 .assistant-head button { font-size: 12px; }
 .suggestions > span { font-size: 11px; } .suggestions button { font-size: 12px; }
@@ -197,3 +203,7 @@ h1 { margin: 0; }
 .schedule-config input[type="date"] { min-width: 140px; }
 @media (max-width: 1180px) { .schedule-config { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 640px) { .schedule-config { grid-template-columns: 1fr; } }
+
+/* grid children may shrink below their content width; wide tables scroll inside their own card */
+.approval-layout > *, .scenario-grid > * { min-width: 0; }
+.industry-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 28px; }
