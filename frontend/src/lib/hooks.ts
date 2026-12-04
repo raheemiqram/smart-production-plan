@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "./api";
 import type { Page } from "./types";
 
@@ -57,4 +57,11 @@ export function byId<T extends { id: string }>(items?: T[]) {
   const m = new Map<string, T>();
   items?.forEach((i) => m.set(i.id, i));
   return m;
+}
+
+const subscribeUrl = (cb: () => void) => { window.addEventListener("popstate", cb); return () => window.removeEventListener("popstate", cb); };
+/** Reads a query-string parameter without useSearchParams (keeps pages statically renderable). */
+export function useUrlParam(name: string): string | null {
+  const search = useSyncExternalStore(subscribeUrl, () => window.location.search, () => "");
+  return new URLSearchParams(search).get(name);
 }
