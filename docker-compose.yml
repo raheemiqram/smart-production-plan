@@ -1,0 +1,82 @@
+# Base stack shared by every environment. Combine with an overlay:
+#   docker compose -f docker-compose.yml -f docker-compose.<env>.yml --env-file .env.<env> up
+# (use `make up ENV=<env>` / scripts/run.sh / scripts/run.ps1 instead of typing this).
+name: devplanner-${APP_ENV:-local}
+
+x-backend: &backend
+  build:
+    context: ./backend
+    dockerfile: ../docker/backend.Dockerfile
+    secrets: [ca_bundle]
+    network: ${BUILD_NETWORK:-default}
+  env_file: [".env.${APP_ENV:-local}"]
+  environment:
+    POSTGRES_HOST: db
+    REDIS_URL: redis://redis:6379/0
+  depends_on:
+    db: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  db:
+    image: postgres:17-alpine
+    env_file: [".env.${APP_ENV:-local}"]
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: apply migrations (and optional seed) before the API starts.
+  migrate:
+    <<: *backend
+    command: ["sh", "-c", "alembic upgrade head && python -m app.cli.seed $${SEED_ARGS:-}"]
+    restart: "no"
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=${WORKER_CONCURRENCY:-2}"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME --timeout 10 | grep -q pong"]
+      interval: 30s
+      timeout: 20s
+      start_period: 30s
+      retries: 3
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: ../docker/frontend.Dockerfile
+      secrets: [ca_bundle]
+      network: ${BUILD_NETWORK:-default}
+    env_file: [".env.${APP_ENV:-local}"]
+    depends_on: [api]
+
+# Extra CA certificates for builds behind a TLS-inspecting proxy: set BUILD_CA_BUNDLE=/path/to/ca.pem.
+secrets:
+  ca_bundle:
+    file: ${BUILD_CA_BUNDLE:-./docker/no-extra-ca.pem}
+
+volumes:
+  db-data:
+  redis-data:

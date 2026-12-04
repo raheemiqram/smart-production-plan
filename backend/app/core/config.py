@@ -91,8 +91,14 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _guard_production(self) -> Settings:
         weak = self.SECRET_KEY == _INSECURE_SECRET or len(self.SECRET_KEY) < 32
-        if self.APP_ENV in (Environment.STAGING, Environment.PRODUCTION) and weak:
+        if self.APP_ENV not in (Environment.STAGING, Environment.PRODUCTION):
+            return self
+        if weak:
             raise ValueError("SECRET_KEY must be set to a strong value (>=32 chars) outside local/test")
+        placeholders = [name for name in ("SECRET_KEY", "POSTGRES_PASSWORD", "FIRST_ADMIN_PASSWORD", "AI_ENCRYPTION_KEY")
+                        if "change-me" in (getattr(self, name) or "")]
+        if placeholders:
+            raise ValueError(f"Replace the 'change-me' placeholder values of: {', '.join(placeholders)}")
         return self
 
     @computed_field  # type: ignore[prop-decorator]

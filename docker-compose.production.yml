@@ -1,0 +1,40 @@
+# Production: immutable runtime images behind nginx; only the proxy port is published.
+x-restart: &restart
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    <<: *restart
+  redis:
+    <<: *restart
+  migrate:
+    build: { target: runtime }
+  api:
+    <<: *restart
+    build: { target: runtime }
+    deploy:
+      resources:
+        limits: { cpus: "${API_CPUS:-2}", memory: "${API_MEMORY:-1g}" }
+  worker:
+    <<: *restart
+    build: { target: runtime }
+    deploy:
+      replicas: ${WORKER_REPLICAS:-2}
+      resources:
+        limits: { cpus: "${WORKER_CPUS:-2}", memory: "${WORKER_MEMORY:-2g}" }   # CP-SAT solver is CPU-bound
+  web:
+    <<: *restart
+    build:
+      target: runtime
+      args:
+        API_INTERNAL_URL: http://api:8000
+        NEXT_PUBLIC_API_URL: /api/v1
+  proxy:
+    <<: *restart
+    image: nginx:1.27-alpine
+    volumes: ["./docker/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    ports: ["${HTTP_PORT:-80}:80"]
+    depends_on: [api, web]

@@ -1,0 +1,22 @@
+# Local development: hot reload, source bind-mounted, every service reachable from the host.
+services:
+  db:
+    ports: ["${DB_PORT:-5432}:5432"]
+  redis:
+    ports: ["${REDIS_PORT:-6379}:6379"]
+  migrate:
+    build: { target: dev }
+  api:
+    build: { target: dev }
+    volumes: ["./backend:/app"]
+    ports: ["${API_PORT:-8000}:8000"]
+  worker:
+    build: { target: dev }
+    volumes: ["./backend:/app"]
+  web:
+    build: { target: dev }
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      WATCHPACK_POLLING: "true"
+    volumes: ["./frontend:/app", "/app/node_modules", "/app/.next"]
+    ports: ["${WEB_PORT:-3000}:3000"]
