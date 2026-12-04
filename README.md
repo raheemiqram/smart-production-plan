@@ -10,6 +10,14 @@ brief). It is now industry-neutral: every company gets its own isolated workspac
 template** (Furniture, Metal fabrication, Food & beverage, Apparel, or Blank) gives it a working
 factory model on day one.
 
+## Documentation
+
+| Document | For |
+|---|---|
+| **[User Guide](docs/USER_GUIDE.md)** | Step-by-step manual with screenshots for every role: platform admin, company admin, planner, manager, supervisor. Ends with an end-to-end exercise. |
+| **[Technical Guide](docs/TECHNICAL_GUIDE.md)** | How it works inside: architecture, data model, multi-tenancy, the CP-SAT optimisation model, API, security, testing, deployment and how to extend it. |
+| [OpenAPI spec](docs/openapi.json) | Machine-readable API description (also live at `/docs`). |
+
 ---
 
 ## Contents
