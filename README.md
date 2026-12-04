@@ -221,6 +221,11 @@ Pass extra arguments with `ARGS=`, for example `make logs ARGS=api` or `make tes
   * create a company: name, workspace code, industry template, timezone, sample data, first admin;
   * suspend or reactivate a company (all its users are signed out at their next request);
   * platform audit trail.
+* **One domain for everyone**: all companies sign in at the same URL. The user's e-mail is unique across
+  the platform and identifies their company, so no workspace code is needed to sign in. The code is only
+  used to request access on the Register page. Per-company subdomains
+  (`<workspace>.your-domain.com`, using wildcard DNS and a wildcard certificate) are a possible future
+  addition and need no data changes: each company's workspace code would become its subdomain.
 * **Industry templates** (`app/tenancy/templates.py`) are plain data. To add an industry, add one
   entry: machines, shifts, crew skills, materials, products with routings and BOMs, and sample orders.
   A test checks that every template validates and produces a feasible schedule.
